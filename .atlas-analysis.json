@@ -1,0 +1,96 @@
+{
+  "projectType": "saas",
+  "projectName": "BotTroner",
+  "projectDescription": "Discord bot with modular architecture for VM management, ticketing system, and server administration",
+  "theme": "aspen",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/environment",
+              "configuration/database",
+              "configuration/discord"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Features",
+        "groups": [
+          {
+            "group": "Core Systems",
+            "pages": [
+              "features/virtualization",
+              "features/tickets",
+              "features/announcements",
+              "features/permissions"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/vm-management",
+              "guides/ticket-system",
+              "guides/announcement-system",
+              "guides/role-permissions"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Commands",
+            "pages": [
+              "reference/commands/virtualization",
+              "reference/commands/tickets",
+              "reference/commands/admin"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "reference/database-schema",
+              "reference/architecture",
+              "reference/api"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "VM management with Proxmox integration",
+    "Ticket system with HTML transcripts",
+    "Announcement distribution system",
+    "Role-based permission system",
+    "Real-time VM monitoring",
+    "Database-backed configuration"
+  ],
+  "publicApiSurface": [
+    "/vm - Virtual machine management commands",
+    "/ticket - Ticket system management",
+    "/announce - Announcement creation and distribution",
+    "/guilds - Server configuration",
+    "/lock - Command access control",
+    "VirtualizationManager API",
+    "Tickets API",
+    "ExtendedClient class"
+  ]
+}

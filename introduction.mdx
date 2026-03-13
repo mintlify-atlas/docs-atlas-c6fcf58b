@@ -1,0 +1,151 @@
+---
+title: Introduction
+description: A sophisticated Discord bot for VM management and ticketing built with modern web technologies
+---
+
+## What is BotTroner?
+
+BotTroner is a sophisticated and modular Discord bot designed for small hosting companies that need to manage virtual machines and customer support directly from Discord. Built with modern web technologies and designed for scalability and high performance, it leverages the speed of the **Bun** runtime and the type safety of **TypeScript**.
+
+The bot solves the problem of managing virtual machine infrastructure comfortably from Discord while also providing a professional ticketing system for handling customer incidents.
+
+## Key Features
+
+BotTroner goes beyond simple commands, offering complete system integration:
+
+<CardGroup cols={2}>
+  <Card title="VM Management" icon="server">
+    Direct control of virtual machines through Discord buttons and commands
+  </Card>
+  <Card title="Ticket System" icon="ticket">
+    Professional support service with transcripts and interactive UI
+  </Card>
+  <Card title="Announcements" icon="bullhorn">
+    Modular system for broadcasting updates across channels
+  </Card>
+  <Card title="Type Safety" icon="shield-check">
+    100% TypeScript codebase with strict mode enabled
+  </Card>
+</CardGroup>
+
+### Virtualization Manager (VM Control)
+
+Interact directly with your server infrastructure, ideal for DevSecOps workflows:
+
+- **Start/Stop/Restart**: Control virtual machines directly from Discord buttons
+- **Real-time Monitoring**: Live feedback on server health and status
+- **Multi-panel Support**: Connect to multiple virtualization panels (Proxmox, VMware, Hyper-V)
+- **Permission System**: Granular control over who can manage which VMs
+- **Action Logging**: Track all VM operations with detailed audit logs
+
+### Advanced Ticket System
+
+A professional support service integrated into Discord:
+
+- **Automatic Transcripts**: Creates HTML files with closed ticket history
+- **Compression**: Archives logs and transcripts for long-term storage
+- **Interactive UI**: Modals and buttons for easy navigation
+- **Categories**: Organize tickets by department or issue type
+- **User Management**: Add or remove users from active tickets
+- **Opinion Collection**: Gather feedback when tickets are closed
+
+### Announcement Distribution
+
+Modular system for broadcasting updates:
+
+- **Interactive Forms**: Use modals to compose formatted announcements
+- **Targeted Delivery**: Select specific channels for updates
+- **Confirmation Flow**: Preview and confirm before sending
+
+## Architecture
+
+BotTroner uses a modular, handler-based architecture:
+
+```typescript
+src/
+├── class/              # Core classes and managers
+│   ├── extendClient.ts # Extended Discord.js client
+│   ├── loaders/        # Module loaders
+│   ├── virtualization/ # VM management system
+│   └── tickets/        # Ticket system
+├── commands/           # Slash commands
+├── components/         # Buttons, modals, select menus
+├── events/             # Discord event handlers
+└── handlers/           # Business logic handlers
+```
+
+### Core Components
+
+<Steps>
+  <Step title="ExtendedClient">
+    The main bot class extends Discord.js Client with custom managers:
+    - Command, Event, and Component loaders
+    - Virtualization Manager for VM control
+    - Ticket System for support tickets
+    - Announcement system for broadcasts
+  </Step>
+  
+  <Step title="Modular Loaders">
+    Automatic loading of commands, events, and components from the filesystem:
+    ```typescript
+    await this.commandsLoader.load();
+    await this.eventsLoader.load();
+    await this.componentsLoader.load();
+    ```
+  </Step>
+  
+  <Step title="Database Layer">
+    Prisma ORM provides type-safe database access with MariaDB/MySQL:
+    - Guild configurations
+    - VM panels and monitors
+    - Tickets and categories
+    - Permission profiles
+  </Step>
+</Steps>
+
+## Technology Stack
+
+<CardGroup cols={2}>
+  <Card title="Bun" icon="rocket">
+    Ultra-fast JavaScript runtime with built-in bundler, test runner, and package manager
+  </Card>
+  <Card title="TypeScript" icon="code">
+    Static typing for better developer experience and fewer runtime errors
+  </Card>
+  <Card title="Discord.js" icon="discord">
+    Powerful library for interacting with the Discord API (v14.23)
+  </Card>
+  <Card title="Prisma" icon="database">
+    Modern ORM for type-safe database queries with MariaDB/MySQL
+  </Card>
+</CardGroup>
+
+### Additional Tools
+
+- **html-minifier-terser**: Optimizes ticket transcript file sizes
+- **pino**: Structured logging ready for production
+- **dotenv**: Environment variable management
+
+## Use Cases
+
+BotTroner is ideal for:
+
+- **Small Hosting Companies**: Manage customer VMs directly from Discord
+- **DevOps Teams**: Quick access to VM controls without logging into panels
+- **Support Teams**: Handle customer tickets efficiently within Discord
+- **Community Servers**: Provide VM access to trusted members
+
+<Note>
+  BotTroner is licensed under AGPL-3.0, making it free to use and modify. Contributions are welcome!
+</Note>
+
+## What's Next?
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="play" href="/quickstart">
+    Get BotTroner running in minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Detailed setup instructions
+  </Card>
+</CardGroup>

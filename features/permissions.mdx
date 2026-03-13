@@ -1,0 +1,507 @@
+---
+title: Permission System
+description: Role-based permission system for granular access control
+---
+
+BotTroner implements a comprehensive role-based permission system that allows server administrators to control access to bot features with fine granularity. The system uses profiles linked to Discord roles to manage permissions.
+
+## Architecture Overview
+
+The permission system uses a three-tier structure:
+
+<CardGroup cols={3}>
+  <Card title="Profiles (perfils)" icon="id-card">
+    Named permission profiles linked to Discord roles
+  </Card>
+  <Card title="Permissions (permisos)" icon="key">
+    Individual permission definitions with descriptions
+  </Card>
+  <Card title="Profile Permissions" icon="link">
+    Many-to-many relationship linking profiles to permissions
+  </Card>
+</CardGroup>
+
+## Database Schema
+
+The permission system uses three interconnected tables:
+
+### perfils
+
+Profiles represent permission sets assigned to Discord roles:
+
+```prisma
+model perfils {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(30)       // Profile name
+  guildId         String            @db.VarChar(30)       // Associated guild
+  roleId          String            @db.VarChar(30)       // Discord role ID
+  perfil_permisos perfil_permisos[]                      // Linked permissions
+  guilds          guilds            @relation(fields: [guildId], references: [id])
+  
+  @@index([guildId, name])
+  @@index([guildId, roleId])
+}
+```
+
+**Key Fields:**
+- **name**: Human-readable profile name (e.g., "Moderators", "Support Staff")
+- **guildId**: Links profile to specific guild
+- **roleId**: Discord role that inherits these permissions
+
+### permisos
+
+Defines all available permissions:
+
+```prisma
+model permisos {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(50)       // Permission identifier
+  Descripcion     String?           @db.VarChar(255)     // Human description
+  perfil_permisos perfil_permisos[]                      // Profiles with this perm
+}
+```
+
+**Key Fields:**
+- **name**: Unique permission identifier (e.g., `ticket:view`, `prox:status:get`)
+- **Descripcion**: Explains what the permission allows
+
+### perfil_permisos
+
+Junction table linking profiles to permissions:
+
+```prisma
+model perfil_permisos {
+  perfilId Int
+  permId   Int
+  perfils  perfils  @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  permisos permisos @relation(fields: [permId], references: [id], onDelete: Cascade)
+  
+  @@id([perfilId, permId])
+}
+```
+
+**Characteristics:**
+- Composite primary key prevents duplicate assignments
+- Cascade deletes maintain referential integrity
+- Many-to-many relationship allows flexible permission grouping
+
+## Available Permissions
+
+BotTroner defines these permission types:
+
+### Virtualization Permissions
+
+<Accordion title="Proxmox/VM Permissions">
+  **prox** - Base Proxmox access
+  - `prox:status:get` - View VM status
+  - `prox:status:set` - Control VM power state (start/stop/restart)
+  - `prox:status:manage` - Full VM status management
+  - `prox:setup:user` - Configure VM user permissions
+  - `prox:setup:logs` - Configure VM logging
+  - `prox:revoke:user` - Remove VM user permissions
+  - `prox:new` - Create new VMs
+  - `prox:resetpass` - Reset VM passwords
+</Accordion>
+
+### Ticket Permissions
+
+<Accordion title="Support Ticket Permissions">
+  **ticket** - Base ticket access
+  - `ticket:view` - View and respond to tickets
+  - `ticket:adduser` - Add users to tickets
+  - `ticket:remuser` - Remove users from tickets
+</Accordion>
+
+### Channel Permissions
+
+<Accordion title="Channel Management Permissions">
+  **channel** - Base channel access
+  - `channel:block` - Block/lock channels
+  - `channel:unblock` - Unblock/unlock channels
+</Accordion>
+
+<Note>
+Permissions are defined in `src/types/permsTypes.d.ts:2` as a TypeScript union type for type safety.
+</Note>
+
+## Permission Checking
+
+The `HavePerms` utility function checks if a user has a specific permission:
+
+```typescript
+import { HavePerms } from "@src/utils/perms";
+
+const hasPermission = await HavePerms(
+  client,
+  guildId,
+  user,
+  "ticket:view"
+);
+
+if (!hasPermission) {
+  return interaction.reply({
+    content: "No tienes permiso para realizar esta acción.",
+    ephemeral: true
+  });
+}
+```
+
+### How It Works
+
+<Accordion title="Permission Check Flow">
+  **1. Query Profiles**
+  ```typescript
+  const perfils_id = await client.prisma.perfils.findMany({
+    select: { roleId: true },
+    where: {
+      perfil_permisos: {
+        some: {
+          permisos: { name: permId }
+        }
+      }
+    }
+  });
+  ```
+  Finds all profiles (and their linked roles) that have the requested permission.
+
+  **2. Fetch User's Roles**
+  ```typescript
+  const member = await guild.members.fetch(user.id);
+  ```
+  Retrieves the user's guild membership and roles.
+
+  **3. Check Role Intersection**
+  ```typescript
+  for (const role of member.roles.cache.values()) {
+    for (const profile of perfils_id) {
+      if (role.id === profile.roleId) {
+        return true;  // User has permission
+      }
+    }
+  }
+  return false;  // User lacks permission
+  ```
+  Checks if any of the user's roles match profiles with the permission.
+</Accordion>
+
+### Performance Considerations
+
+- **Database Query**: Single query fetches all profiles with permission
+- **Role Cache**: User roles retrieved from Discord's cache
+- **Short Circuit**: Returns immediately on first match
+- **No Caching**: Fresh check on each call (ensures accuracy)
+
+## Usage Examples
+
+### Protecting Commands
+
+```typescript
+command.runner = async ({ client, interaction }) => {
+  // Check permission before executing
+  if (!await HavePerms(client, interaction.guildId!, interaction.user, "prox:status:set")) {
+    return interaction.reply({
+      content: "No tienes permiso para controlar VMs.",
+      ephemeral: true
+    });
+  }
+  
+  // Execute command logic
+  await controlVM(...);
+};
+```
+
+### Protecting Button Interactions
+
+```typescript
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isButton()) return;
+  
+  if (interaction.customId === 'vm-start') {
+    if (!await HavePerms(client, interaction.guildId!, interaction.user, "prox:status:set")) {
+      return interaction.reply({
+        content: "No puedes iniciar esta VM.",
+        ephemeral: true
+      });
+    }
+    
+    // Start VM
+  }
+});
+```
+
+### Conditional UI Elements
+
+```typescript
+// Only show admin buttons to users with permissions
+if (await HavePerms(client, guildId, user, "prox:status:manage")) {
+  components.push(deleteVMButton);
+}
+```
+
+## Permission Hierarchies
+
+Permissions follow a hierarchical naming convention:
+
+```
+base:action:scope
+```
+
+**Examples:**
+- `prox` - Base access (may grant minimal view access)
+- `prox:status` - Status-related operations
+- `prox:status:get` - Specific: view status only
+- `prox:status:set` - Specific: change status
+- `prox:status:manage` - Broad: full status management
+
+<Info>
+The hierarchy is semantic only. The system doesn't automatically grant child permissions when a parent is assigned. Each permission must be explicitly granted.
+</Info>
+
+## Setting Up Permissions
+
+### Creating a Profile
+
+1. **Create Permission Entries**
+   ```sql
+   INSERT INTO permisos (name, Descripcion) VALUES
+   ('ticket:view', 'Can view and respond to support tickets'),
+   ('ticket:adduser', 'Can add users to tickets');
+   ```
+
+2. **Create Profile**
+   ```sql
+   INSERT INTO perfils (name, guildId, roleId) VALUES
+   ('Support Staff', '123456789', '987654321');
+   ```
+
+3. **Link Permissions to Profile**
+   ```sql
+   INSERT INTO perfil_permisos (perfilId, permId) VALUES
+   (1, 1),  -- ticket:view
+   (1, 2);  -- ticket:adduser
+   ```
+
+### Via Application (Future)
+
+A management command could be added:
+
+```typescript
+command.setName("permissions")
+  .addSubcommand(sub => sub
+    .setName("grant")
+    .addRoleOption(opt => opt.setName("role").setRequired(true))
+    .addStringOption(opt => opt.setName("permission").setRequired(true))
+  );
+```
+
+## Integration Points
+
+### Ticket System Integration
+
+When creating ticket channels, the system auto-adds roles with `ticket:view`:
+
+```typescript
+// From tickets.ts:172-191
+const ticketsRoles = await perfil_permisos.findMany({
+  where: {
+    permisos: { name: "ticket:view" }
+  },
+  select: { perfils: { select: { roleId: true } } }
+});
+
+for (const role of ticketsRoles) {
+  if (role.perfils.roleId) {
+    perms.push({
+      id: role.perfils.roleId,
+      allow: [ViewChannel, SendMessages, ReadMessageHistory, ...]
+    });
+  }
+}
+```
+
+This ensures support staff can automatically access new tickets.
+
+### VM Permission Integration
+
+While the permission system can control bot commands, VM-level permissions are managed separately via `vm_permissions` table:
+
+```typescript
+// Different system - per-VM permissions
+await prisma.vm_permissions.create({
+  data: {
+    vmId: "100",
+    userId: "user123",
+    permissions: ["start", "stop", "console"],
+    grantedBy: "admin123"
+  }
+});
+```
+
+**Key Distinction:**
+- **Bot Permissions** (perfils): Control access to bot features
+- **VM Permissions** (vm_permissions): Control access to specific VMs
+
+Typically, you need both:
+1. Bot permission `prox:status:set` to use the command
+2. VM permission `start` for the specific VM
+
+## Best Practices
+
+### Permission Naming
+
+- Use lowercase with colons as separators
+- Start with feature/module name
+- Follow with action or scope
+- Be specific but not overly granular
+
+**Good:**
+- `ticket:view`, `prox:status:get`, `channel:block`
+
+**Avoid:**
+- `TicketView`, `get-prox-status`, `blockChannel`
+
+### Profile Design
+
+<CardGroup cols={2}>
+  <Card title="Minimal Profiles" icon="shield-halved">
+    Create profiles with minimal permissions needed for a role
+  </Card>
+  <Card title="Role-Based" icon="users">
+    Design profiles around job functions (Moderator, Support, Admin)
+  </Card>
+  <Card title="Avoid Admin Overload" icon="triangle-exclamation">
+    Don't give all permissions to one role
+  </Card>
+  <Card title="Document Profiles" icon="file-lines">
+    Keep track of what each profile is meant for
+  </Card>
+</CardGroup>
+
+### Security Considerations
+
+1. **Principle of Least Privilege**: Only grant necessary permissions
+2. **Regular Audits**: Review profiles periodically
+3. **Cascade Deletes**: Removing a profile auto-removes its permissions
+4. **No Permission Inheritance**: Child permissions must be explicitly granted
+5. **Fresh Checks**: Permissions checked on each action (no caching)
+
+## Common Workflows
+
+### Setting Up a Support Team
+
+1. Create "Support Staff" profile
+2. Link to Discord @Support role
+3. Grant permissions:
+   - `ticket:view`
+   - `ticket:adduser`
+4. Support role members can now:
+   - See all tickets automatically
+   - Add other users to tickets
+   - Cannot close or remove users (requires additional perms)
+
+### Setting Up a VM Admin
+
+1. Create "VM Administrator" profile
+2. Link to Discord @VM Admin role
+3. Grant permissions:
+   - `prox:status:get`
+   - `prox:status:set`
+   - `prox:setup:user`
+4. VM Admin role members can:
+   - View all VM statuses
+   - Start/stop/restart VMs
+   - Grant VM access to users
+   - Cannot create VMs (requires `prox:new`)
+
+### Creating a Moderator Role
+
+1. Create "Moderator" profile
+2. Link to Discord @Moderator role
+3. Grant permissions:
+   - `ticket:view`
+   - `channel:block`
+   - `channel:unblock`
+4. Moderators can:
+   - Help with support tickets
+   - Lock/unlock channels
+   - Cannot manage VMs
+
+## Error Handling
+
+### Permission Denied
+
+```typescript
+if (!await HavePerms(client, guildId, user, requiredPerm)) {
+  return interaction.reply({
+    content: "❌ No tienes permiso para realizar esta acción.",
+    ephemeral: true
+  });
+}
+```
+
+### Missing Profile
+
+If no profile exists for user's roles:
+
+```typescript
+// HavePerms returns false
+// No error thrown, gracefully denies access
+```
+
+### Database Errors
+
+```typescript
+try {
+  const hasPerms = await HavePerms(...);
+} catch (error) {
+  logger.error({ error }, "Permission check failed");
+  return interaction.reply({
+    content: "Error al verificar permisos. Contacta un administrador.",
+    ephemeral: true
+  });
+}
+```
+
+## Extending the System
+
+### Adding New Permissions
+
+1. **Update Type Definition**
+   ```typescript
+   // src/types/permsTypes.d.ts
+   export type AllPerms = 'existing:perm' | 'new:permission' | ...;
+   ```
+
+2. **Insert into Database**
+   ```sql
+   INSERT INTO permisos (name, Descripcion) VALUES
+   ('new:permission', 'Description of new permission');
+   ```
+
+3. **Assign to Profiles**
+   ```sql
+   INSERT INTO perfil_permisos (perfilId, permId) VALUES
+   (profileId, permissionId);
+   ```
+
+4. **Use in Code**
+   ```typescript
+   if (await HavePerms(client, guildId, user, "new:permission")) {
+     // Execute protected action
+   }
+   ```
+
+### Creating a Permission UI
+
+Consider building:
+- Command to list available permissions
+- Command to grant/revoke permissions
+- Web dashboard for permission management
+- Audit log for permission changes
+
+## Source Code Reference
+
+- Permission Check: `src/utils/perms.ts:5`
+- Permission Types: `src/types/permsTypes.d.ts:2`
+- Database Schema: `prisma/schema.prisma:45-72`
+- Ticket Integration: `src/class/tickets/tickets.ts:172-191`

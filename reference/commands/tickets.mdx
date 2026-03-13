@@ -1,0 +1,253 @@
+---
+title: 'Ticket System Commands'
+description: 'Comprehensive ticket management system for support and user assistance'
+---
+
+# Ticket Commands
+
+The `/tickets` command provides a complete support ticket system with categories, user management, and configuration options.
+
+## Basic Commands
+
+### tickets new
+
+Create a new support ticket.
+
+<ParamField path="category" type="integer" required>
+  Ticket category (autocomplete enabled with configured categories)
+</ParamField>
+
+<ParamField path="lang" type="string" required>
+  Language preference for support
+</ParamField>
+
+<ParamField path="descripcio" type="string" required>
+  Description of the issue or request
+</ParamField>
+
+**Example:**
+```
+/tickets new category:1 lang:en descripcio:"Need help with VM setup"
+```
+
+<Note>
+  Once created, a private ticket channel will be generated where you can communicate with support staff.
+</Note>
+
+---
+
+### tickets close
+
+Close the current ticket. This command must be run within a ticket channel.
+
+**Example:**
+```
+/tickets close
+```
+
+<Accordion title="What happens when a ticket closes?">
+  - The ticket channel is archived
+  - A transcript is generated and sent to the configured transcript channel
+  - Users may be prompted to provide feedback (if opinions channel is configured)
+</Accordion>
+
+---
+
+### tickets setup
+
+Generate the ticket system interface in a designated channel.
+
+<ParamField path="channel" type="channel" optional>
+  Channel where the ticket interface will be posted. If not specified, uses the current channel.
+</ParamField>
+
+**Example:**
+```
+/tickets setup
+/tickets setup channel:#support
+```
+
+<Note>
+  This creates an interactive message that users can use to open tickets directly, providing a better user experience than slash commands.
+</Note>
+
+---
+
+## Config Subcommand Group
+
+Configure ticket system settings.
+
+### tickets config transcript
+
+Set the channel where ticket transcripts will be sent after closure.
+
+<ParamField path="channel" type="channel" required>
+  Channel for transcript logs
+</ParamField>
+
+**Example:**
+```
+/tickets config transcript channel:#ticket-logs
+```
+
+---
+
+### tickets config opinions
+
+Set the channel where user feedback and opinions will be sent after ticket closure.
+
+<ParamField path="channel" type="channel" required>
+  Channel for user feedback
+</ParamField>
+
+**Example:**
+```
+/tickets config opinions channel:#feedback
+```
+
+---
+
+## Category Subcommand Group
+
+Manage ticket categories for organization and routing.
+
+### tickets category new
+
+Create a new ticket category.
+
+<ParamField path="name" type="string" required>
+  Name of the category
+</ParamField>
+
+<ParamField path="description" type="string" required>
+  Description of what this category covers
+</ParamField>
+
+<ParamField path="categdiscid" type="string" optional>
+  Discord category ID where tickets of this type will be created (autocomplete enabled)
+</ParamField>
+
+**Example:**
+```
+/tickets category new name:"Technical Support" description:"For VM and hosting issues"
+/tickets category new name:"Billing" description:"Payment and invoice questions" categdiscid:123456789
+```
+
+---
+
+### tickets category set
+
+Modify an existing ticket category.
+
+<ParamField path="categid" type="integer" required>
+  ID of the category to modify (autocomplete enabled)
+</ParamField>
+
+<ParamField path="name" type="string" optional>
+  New name for the category
+</ParamField>
+
+<ParamField path="description" type="string" optional>
+  New description for the category
+</ParamField>
+
+<ParamField path="categdiscid" type="string" optional>
+  New Discord category ID (autocomplete enabled)
+</ParamField>
+
+**Example:**
+```
+/tickets category set categid:1 name:"VPS Support"
+/tickets category set categid:1 description:"Virtual server assistance" categdiscid:987654321
+```
+
+<Note>
+  You only need to provide the fields you want to change. Other fields will remain unchanged.
+</Note>
+
+---
+
+## User Subcommand Group
+
+Manage user access to specific tickets.
+
+### tickets user add
+
+Add a user to the current ticket, granting them access to view and participate.
+
+<ParamField path="user" type="mentionable" required>
+  User or role to add to the ticket
+</ParamField>
+
+**Example:**
+```
+/tickets user add user:@Manager
+/tickets user add user:@SupportRole
+```
+
+---
+
+### tickets user remove
+
+Remove a user from the current ticket.
+
+<ParamField path="user" type="mentionable" required>
+  User or role to remove from the ticket
+</ParamField>
+
+**Example:**
+```
+/tickets user remove user:@User
+```
+
+<Accordion title="Use Cases for User Management">
+  - Add specialists for technical issues
+  - Include managers for escalated tickets
+  - Add billing team for payment discussions
+  - Remove users who no longer need access
+</Accordion>
+
+---
+
+## Autocomplete Support
+
+The ticket system features autocomplete for:
+- Ticket categories
+- Category IDs
+- Discord category channels
+
+## Permissions
+
+Different ticket commands require different permission levels:
+- **tickets new**: Available to all users
+- **tickets close**: Ticket owner or staff
+- **tickets setup**: Administrator
+- **tickets config**: Administrator
+- **tickets category**: Administrator
+- **tickets user**: Ticket owner or staff
+
+## Workflow Example
+
+<Accordion title="Setting up a complete ticket system">
+  1. Configure categories:
+     ```
+     /tickets category new name:"Technical" description:"Tech support"
+     /tickets category new name:"Billing" description:"Payment help"
+     ```
+  
+  2. Set up logging channels:
+     ```
+     /tickets config transcript channel:#transcripts
+     /tickets config opinions channel:#feedback
+     ```
+  
+  3. Create the ticket interface:
+     ```
+     /tickets setup channel:#support
+     ```
+  
+  4. Users can now create tickets using the interface or:
+     ```
+     /tickets new category:1 lang:en descripcio:"My issue"
+     ```
+</Accordion>

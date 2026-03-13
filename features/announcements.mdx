@@ -1,0 +1,444 @@
+---
+title: Announcement System
+description: Create and distribute formatted announcements to guild channels
+---
+
+BotTroner provides an announcement system that allows administrators to create and send formatted announcements to designated channels. The system uses Discord modals for rich input and supports embeds with custom styling.
+
+## Overview
+
+The announcement system is designed for server administrators to broadcast important information to their community in a visually appealing format.
+
+<CardGroup cols={2}>
+  <Card title="Modal Input" icon="square-poll-vertical">
+    User-friendly modal interface for composing announcements
+  </Card>
+  <Card title="Rich Embeds" icon="window-maximize">
+    Formatted embeds with titles, descriptions, and optional fields
+  </Card>
+  <Card title="Channel Targeting" icon="bullseye">
+    Send to any text or announcement channel
+  </Card>
+  <Card title="Pending Queue" icon="clock">
+    Announcements staged in memory before final confirmation
+  </Card>
+</CardGroup>
+
+## How It Works
+
+### Command Structure
+
+The `/announce` command initiates the announcement creation process:
+
+```typescript
+// Command definition
+command.setName("announce")
+  .setDescription("comando que envia un anuncio al canal designado para anuncios")
+  .addChannelOption(option =>
+    option.setName("channel")
+      .setDescription("canal donde se enviara el anuncio")
+      .setRequired(true)
+      .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+  );
+```
+
+**Supported Channel Types:**
+- Text Channels (`GuildText`)
+- Announcement Channels (`GuildAnnouncement`)
+
+### Announcement Flow
+
+<Accordion title="Step-by-Step Announcement Creation">
+  **1. User Invokes Command**
+  - Admin runs `/announce` command
+  - Selects target channel from dropdown
+
+  **2. Modal Display**
+  - System shows modal with input fields:
+    - **Title**: Short title (max 100 characters)
+    - **Message**: Main content (10-2000 characters)
+
+  **3. Pending Storage**
+  - Announcement stored in `pendingAnnouncements` Map
+  - Keyed by channel ID for retrieval
+  - Includes metadata: title, message, userId, optional fields/image
+
+  **4. Confirmation (implied by modal submit)**
+  - User submits modal
+  - Bot processes submission via modal handler
+
+  **5. Embed Creation**
+  - Generates Discord embed from input
+  - Applies styling and formatting
+  - Posts to target channel
+
+  **6. Cleanup**
+  - Removes from pending queue
+  - Confirms successful posting to user
+</Accordion>
+
+## Announcement Structure
+
+Announcements are structured as TypeScript objects before posting:
+
+```typescript
+interface Announcement {
+  channelId: string;       // Target channel ID
+  title: string;           // Announcement title
+  message: string;         // Main message content
+  userId: string;          // Creator user ID
+  fields?: APIEmbedField[];// Optional embed fields
+  imatge?: string;         // Optional image URL
+}
+```
+
+### Embed Composition
+
+When posted, announcements become Discord embeds:
+
+```typescript
+const embed = new EmbedBuilder()
+  .setTitle(announcement.title)
+  .setDescription(announcement.message)
+  .setColor(0x00AE86)  // Teal color
+  .setTimestamp()
+  .setFooter({ text: `Anuncio por ${username}` });
+
+if (announcement.fields) {
+  embed.addFields(announcement.fields);
+}
+
+if (announcement.imatge) {
+  embed.setImage(announcement.imatge);
+}
+```
+
+## Modal Interface
+
+The modal provides a structured input form:
+
+### Title Input
+
+```typescript
+const titleInput = new TextInputBuilder()
+  .setCustomId('title')
+  .setLabel("Título del anuncio")
+  .setMaxLength(100)
+  .setStyle(TextInputStyle.Short)  // Single line
+  .setRequired(true);
+```
+
+**Constraints:**
+- Maximum 100 characters
+- Single-line input
+- Required field
+
+### Message Input
+
+```typescript
+const messageInput = new TextInputBuilder()
+  .setCustomId('message')
+  .setLabel("Mensaje del anuncio")
+  .setMinLength(10)
+  .setMaxLength(2000)
+  .setStyle(TextInputStyle.Paragraph)  // Multi-line
+  .setRequired(true);
+```
+
+**Constraints:**
+- Minimum 10 characters (prevents empty announcements)
+- Maximum 2000 characters (Discord limit)
+- Multi-line input
+- Required field
+
+### Modal Composition
+
+```typescript
+const modal = new ModalBuilder()
+  .setCustomId(`announce-modal_${channel.id}`)  // Includes channel ID
+  .setTitle('Crear Anuncio');
+
+modal.addComponents(
+  new ActionRowBuilder<TextInputBuilder>().addComponents(titleInput),
+  new ActionRowBuilder<TextInputBuilder>().addComponents(messageInput)
+);
+```
+
+<Note>
+The modal's custom ID includes the target channel ID, allowing the submission handler to route the announcement correctly.
+</Note>
+
+## Pending Announcements
+
+Announcements are temporarily stored in the client's memory:
+
+```typescript
+// In ExtendedClient
+private pendingAnnouncements: Map<string, Announcement>;
+
+// Accessed via
+client.announcements.set(channelId, announcementData);
+client.announcements.get(channelId);
+client.announcements.delete(channelId);
+```
+
+### Why Pending Storage?
+
+1. **State Preservation**: Maintains announcement data between command and modal submit
+2. **Cancellation Support**: Allows announcements to be cancelled before posting
+3. **Multi-Step Process**: Supports additional confirmation steps if needed
+4. **User Context**: Associates announcements with their creators
+
+<Info>
+Pending announcements are stored in memory only and are lost on bot restart. This is intentional to prevent orphaned announcements.
+</Info>
+
+## Permission Requirements
+
+While not explicitly enforced in the command code shown, announcements should be restricted to administrators:
+
+### Recommended Permissions
+
+- **Administrator**: Full access to create announcements
+- **Manage Guild**: Can create announcements
+- **Manage Channels**: Can post to announcement channels
+
+### Implementation Pattern
+
+```typescript
+// In command builder (recommended addition)
+command.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+```
+
+Or use the bot's permission system:
+
+```typescript
+// Check custom permission
+if (!await HavePerms(client, guildId, user, "announce")) {
+  return interaction.reply({
+    content: "No tienes permiso para crear anuncios.",
+    ephemeral: true
+  });
+}
+```
+
+## Extended Features (Optional)
+
+The `Announcement` interface supports optional fields for enhanced announcements:
+
+### Custom Fields
+
+```typescript
+fields: [
+  {
+    name: "Important",
+    value: "This is a critical update",
+    inline: false
+  },
+  {
+    name: "Effective Date",
+    value: "January 1, 2026",
+    inline: true
+  }
+]
+```
+
+### Custom Images
+
+```typescript
+imatge: "https://example.com/announcement-banner.png"
+```
+
+<Accordion title="Implementing Extended Features">
+  To add custom fields and images, you would need to:
+
+  1. **Extend the Modal**: Add additional text inputs for field names/values
+  2. **Parse Input**: Process field data from modal submission
+  3. **Store in Pending**: Include fields/image in Announcement object
+  4. **Render in Embed**: Add fields and set image when creating embed
+
+  Example modal extension:
+  ```typescript
+  const imageInput = new TextInputBuilder()
+    .setCustomId('image')
+    .setLabel("URL de imagen (opcional)")
+    .setRequired(false)
+    .setStyle(TextInputStyle.Short);
+  ```
+</Accordion>
+
+## Channel Types Explained
+
+### Text Channels
+
+Standard guild text channels where announcements appear as embeds.
+
+**Characteristics:**
+- General communication
+- Announcements mixed with other messages
+- No special Discord features
+
+### Announcement Channels
+
+Special Discord channels designed for announcements.
+
+**Characteristics:**
+- Can be followed by other servers
+- Automatic cross-posting with "Publish" button
+- Clearly marked as announcement channels
+- Ideal for official communications
+
+<Note>
+When posting to announcement channels, consider enabling auto-publish for the message so it's automatically cross-posted to following servers.
+</Note>
+
+## Typical Workflows
+
+### Simple Announcement
+
+1. Admin runs `/announce #general`
+2. Fills in title: "Server Maintenance"
+3. Fills in message: "The server will be down for maintenance on..."
+4. Submits modal
+5. Announcement posted immediately
+
+### Complex Announcement
+
+1. Admin runs `/announce #announcements`
+2. Fills in title and message
+3. Modal handler processes submission
+4. Handler enriches announcement with:
+   - Custom color based on announcement type
+   - Footer with admin name
+   - Timestamp
+   - Optional role mentions
+5. Posts to channel
+6. Publishes message (if announcement channel)
+
+## Styling Recommendations
+
+### Color Schemes
+
+```typescript
+// Default
+const DEFAULT_COLOR = 0x00AE86;  // Teal
+
+// By type
+const INFO_COLOR = 0x3498db;      // Blue
+const WARNING_COLOR = 0xf39c12;   // Orange  
+const CRITICAL_COLOR = 0xe74c3c;  // Red
+const SUCCESS_COLOR = 0x2ecc71;   // Green
+```
+
+### Formatting Tips
+
+- **Title**: Keep under 50 characters for readability
+- **Description**: Use line breaks for structure
+- **Fields**: Use for key-value pairs (e.g., "Date: Jan 1")
+- **Images**: Use banner-style images (16:9 ratio)
+- **Footer**: Include author attribution
+
+## Integration Points
+
+### Command System
+
+Announcement command is loaded via CommandsLoader:
+
+```typescript
+// Located in src/commands/admin/announce.ts
+export default command;
+
+// Loaded automatically on bot startup
+await commandsLoader.load();
+```
+
+### Modal Handling
+
+Modal submissions are handled by the components system:
+
+```typescript
+// Modal handler checks for announce-modal_ prefix
+if (interaction.customId.startsWith('announce-modal_')) {
+  const channelId = interaction.customId.split('_')[1];
+  const announcement = client.announcements.get(channelId);
+  // Process and post announcement
+}
+```
+
+### Client Integration
+
+Announcement storage is integrated into ExtendedClient:
+
+```typescript
+// src/class/extendClient.ts:23
+private pendingAnnouncements: Map<string, Announcement>;
+
+// Accessor
+get announcements() {
+  return this.pendingAnnouncements;
+}
+```
+
+## Error Handling
+
+### Common Errors
+
+**Invalid Channel**
+```typescript
+if (!channel.isTextBased()) {
+  return interaction.reply({
+    content: "El canal seleccionado no es válido.",
+    ephemeral: true
+  });
+}
+```
+
+**Missing Permissions**
+```typescript
+if (!channel.permissionsFor(client.user).has('SendMessages')) {
+  return interaction.reply({
+    content: "No tengo permiso para enviar mensajes en ese canal.",
+    ephemeral: true
+  });
+}
+```
+
+**Submission Timeout**
+```typescript
+// Modal expires after 15 minutes
+// Clean up pending announcements if not submitted
+setTimeout(() => {
+  client.announcements.delete(channelId);
+}, 15 * 60 * 1000);
+```
+
+## Future Enhancements
+
+Potential improvements to the announcement system:
+
+<CardGroup cols={2}>
+  <Card title="Scheduled Announcements" icon="clock">
+    Allow scheduling announcements for future posting
+  </Card>
+  <Card title="Templates" icon="file-lines">
+    Pre-defined templates for common announcement types
+  </Card>
+  <Card title="Role Mentions" icon="at">
+    Add option to mention specific roles
+  </Card>
+  <Card title="Approval Workflow" icon="check-double">
+    Require approval before posting to certain channels
+  </Card>
+  <Card title="Draft Storage" icon="floppy-disk">
+    Save announcement drafts to database
+  </Card>
+  <Card title="Auto-Publish" icon="share-nodes">
+    Automatically publish to announcement channels
+  </Card>
+</CardGroup>
+
+## Source Code Reference
+
+- Announce Command: `src/commands/admin/announce.ts:5`
+- Announcement Interface: `src/types/announcements.d.ts:3`
+- ExtendedClient Integration: `src/class/extendClient.ts:23-141`

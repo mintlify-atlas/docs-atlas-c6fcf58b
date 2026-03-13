@@ -1,0 +1,435 @@
+---
+title: "Role Permissions"
+description: "Understand BotTroner's permission system for controlling access to commands, VM operations, and administrative features."
+---
+
+## Overview
+
+BotTroner implements a comprehensive role-based permission system that allows fine-grained control over bot functionality. The system supports both Discord roles and custom permission profiles, enabling flexible access control for different features.
+
+## Permission Architecture
+
+BotTroner's permission system has three main components:
+
+### 1. Permission Definitions
+
+Stored in the `permisos` table:
+
+```prisma
+model permisos {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(50)
+  Descripcion     String?           @db.VarChar(255)
+  perfil_permisos perfil_permisos[]
+}
+```
+
+Each permission represents a specific capability:
+- VM management operations
+- Ticket system access
+- Administrative commands
+- Configuration changes
+
+### 2. Permission Profiles
+
+Stored in the `perfils` table:
+
+```prisma
+model perfils {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(30)
+  guildId         String            @db.VarChar(30)
+  roleId          String            @db.VarChar(30)
+  perfil_permisos perfil_permisos[]
+  guilds          guilds            @relation(fields: [guildId])
+}
+```
+
+Profiles link Discord roles to sets of permissions:
+- **name**: Descriptive profile name (e.g., "Support Staff", "VM Admin")
+- **guildId**: Your Discord server ID
+- **roleId**: The Discord role ID this profile applies to
+- **perfil_permisos**: Many-to-many relationship with permissions
+
+### 3. Profile-Permission Mapping
+
+Stored in the `perfil_permisos` table:
+
+```prisma
+model perfil_permisos {
+  perfilId Int
+  permId   Int
+  perfils  perfils  @relation(fields: [perfilId])
+  permisos permisos @relation(fields: [permId])
+  
+  @@id([perfilId, permId])
+}
+```
+
+This junction table connects profiles to their granted permissions.
+
+## VM-Specific Permissions
+
+For granular control over virtual machine operations, BotTroner includes dedicated VM permissions:
+
+### VM Permission Model
+
+```prisma
+model vm_permissions {
+  id          Int       @id @default(autoincrement())
+  vmId        String    @db.VarChar(50)
+  userId      String?   @db.VarChar(25)
+  roleId      String?   @db.VarChar(25)
+  permissions Json
+  grantedBy   String    @db.VarChar(25)
+  grantedAt   DateTime  @default(now())
+  expiresAt   DateTime?
+}
+```
+
+### Permission Types
+
+The `permissions` JSON field contains an array of capabilities:
+
+- **start**: Power on virtual machines
+- **stop**: Shut down virtual machines
+- **restart**: Reboot virtual machines
+- **console**: Access VM console/terminal
+- **stats**: View VM performance metrics and status
+
+### Permission Scope
+
+VM permissions can be granted at multiple levels:
+
+<Steps>
+  <Step title="User-specific permissions">
+    Grant permissions to individual Discord users via `userId`.
+    
+    Example: Allow user `123456789` to start and stop VM `vm-prod-01`.
+  </Step>
+  
+  <Step title="Role-based permissions">
+    Grant permissions to all users with a specific Discord role via `roleId`.
+    
+    Example: Allow the "VM Operators" role to restart any VM.
+  </Step>
+  
+  <Step title="VM-specific permissions">
+    Permissions are scoped to individual VMs via `vmId`.
+    
+    Example: User can start VM A but not VM B.
+  </Step>
+</Steps>
+
+### Temporary Permissions
+
+Vm permissions support expiration:
+
+```typescript
+expiresAt: DateTime?
+```
+
+Use cases:
+- Grant temporary access for maintenance windows
+- Provide trial access to new team members
+- Create time-limited demonstrations
+
+<Note>
+When `expiresAt` is null, the permission is permanent until manually revoked.
+</Note>
+
+### Permission Auditing
+
+Every permission grant is tracked:
+- **grantedBy**: Discord user ID of who granted the permission
+- **grantedAt**: Timestamp of when permission was granted
+
+This provides complete audit trail for security compliance.
+
+## Command Permissions
+
+BotTroner allows guilds to enable or disable specific commands:
+
+### Command Control Model
+
+```prisma
+model guilds_commandos {
+  guildId String  @db.VarChar(50)
+  CommId  String  @db.VarChar(50)
+  enabled Boolean @default(false)
+  guilds  guilds  @relation(fields: [guildId])
+  
+  @@id([guildId, CommId])
+}
+```
+
+### Command States
+
+- **enabled: true**: Command is available in the guild
+- **enabled: false**: Command is disabled and won't appear in slash command list
+
+<Warning>
+Commands are disabled by default. Administrators must explicitly enable them after bot setup.
+</Warning>
+
+## Common Permission Scenarios
+
+### Scenario 1: Support Team Access
+
+Grant ticket management without VM access:
+
+1. Create a profile: "Support Team"
+2. Link to Discord role: `@Support`
+3. Grant permissions:
+   - Create tickets
+   - Close tickets
+   - Manage ticket users
+   - View transcripts
+4. Do NOT grant VM permissions
+
+### Scenario 2: VM Operators
+
+Grant VM management without admin access:
+
+1. Create a profile: "VM Operators"
+2. Link to Discord role: `@VM Team`
+3. Grant VM permissions for specific VMs:
+   - `start`, `stop`, `restart`
+   - Limit to non-production VMs
+4. Set `expiresAt` for new team members (trial period)
+
+### Scenario 3: Full Administrators
+
+Grant comprehensive access:
+
+1. Create a profile: "Administrators"
+2. Link to Discord role: `@Admin`
+3. Grant all permissions:
+   - All VM operations (including console)
+   - Ticket system configuration
+   - Panel management
+   - Announcement system
+4. No expiration date
+
+### Scenario 4: Read-Only Access
+
+Grant monitoring without control:
+
+1. Create a profile: "Monitoring"
+2. Link to Discord role: `@Observers`
+3. Grant limited permissions:
+   - `stats` permission for VMs
+   - View ticket status (no closing)
+   - No action permissions
+
+## Permission Checking Flow
+
+When a user runs a command:
+
+<Steps>
+  <Step title="Command received">
+    User executes a slash command (e.g., `/vm action`).
+  </Step>
+  
+  <Step title="Command enabled check">
+    Bot checks if the command is enabled in `guilds_commandos` for this guild.
+    
+    If disabled, command fails silently or shows "Command not available".
+  </Step>
+  
+  <Step title="Profile lookup">
+    Bot queries `perfils` table to find profiles matching user's roles.
+  </Step>
+  
+  <Step title="Permission evaluation">
+    Bot checks `perfil_permisos` to see if any user profile has the required permission.
+  </Step>
+  
+  <Step title="VM-specific check">
+    For VM commands, bot additionally checks `vm_permissions`:
+    - User-specific grants
+    - Role-based grants
+    - Expiration status
+  </Step>
+  
+  <Step title="Action execution or denial">
+    If all checks pass, command executes.
+    
+    If any check fails, user receives "Permission denied" message.
+  </Step>
+</Steps>
+
+## Permission Best Practices
+
+### Principle of Least Privilege
+
+Grant only the minimum permissions necessary:
+
+```
+✅ Good: VM Operators can start/stop development VMs
+❌ Bad: VM Operators can access console on production VMs
+
+✅ Good: Support staff can close tickets
+❌ Bad: Support staff can delete virtualization panels
+```
+
+### Use Role Hierarchies
+
+Leverage Discord's role system:
+
+1. **@Everyone**: No bot permissions (explicitly disabled)
+2. **@Members**: View-only permissions
+3. **@Support**: Ticket management
+4. **@Operators**: VM operations on non-prod
+5. **@Admins**: Full access
+
+### Regular Audits
+
+Periodically review:
+- Who has which permissions
+- Expired permissions that should be renewed
+- Unused profiles that can be removed
+- Permission grants by user (check `grantedBy`)
+
+### Document Your Profiles
+
+Use clear, descriptive names:
+
+```
+✅ Good: "Dev Team - VM Access", "Support - Tickets Only"
+❌ Bad: "Profile1", "Test", "Permissions"
+```
+
+### Temporary Access by Default
+
+For new users, start with temporary permissions:
+
+1. Grant 7-day VM access initially
+2. Monitor usage in `vm_action_logs`
+3. Convert to permanent after proving competency
+4. Revoke if unused after expiration
+
+## Security Considerations
+
+<Warning>
+**Critical Security Practices:**
+
+1. **Never grant console access widely**: Console permissions allow full VM control
+2. **Protect admin commands**: Panel management and configuration should be admin-only
+3. **Monitor permission grants**: Review the `grantedBy` field regularly
+4. **Audit action logs**: Check `vm_action_logs` for suspicious activity
+5. **Use role restrictions**: Don't rely solely on bot permissions; use Discord role permissions too
+</Warning>
+
+### Permission Escalation Prevention
+
+Prevent users from granting themselves permissions:
+
+- Only users with "grant permissions" permission can modify `vm_permissions`
+- Log all permission changes with `grantedBy`
+- Require admin role for profile creation
+- Separate "manage VMs" from "manage permissions"
+
+### Compromised Account Response
+
+If an account with permissions is compromised:
+
+1. Immediately revoke all VM permissions for that user ID
+2. Check `vm_action_logs` for unauthorized actions
+3. Review `grantedBy` to see if they granted permissions to others
+4. Audit recent ticket activity
+5. Reset Discord roles and re-grant after security review
+
+## Database Indexes
+
+The permission system includes optimized indexes:
+
+```prisma
+// Fast permission lookups by role
+@@index([guildId, roleId], map: "guildId_roleId")
+
+// Fast VM permission queries
+@@index([vmId])
+@@index([userId])
+@@index([roleId])
+```
+
+These ensure permission checks remain fast even with large servers.
+
+## Troubleshooting
+
+<Accordion title="User has role but command fails">
+1. Verify command is enabled in `guilds_commandos`
+2. Check that a profile exists linking the role to required permissions
+3. Confirm the `perfil_permisos` junction has the correct permission
+4. Ensure the user actually has the Discord role (not removed/expired)
+</Accordion>
+
+<Accordion title="VM permission not working">
+1. Check `vm_permissions` table for matching entry
+2. Verify `vmId` is correct (case-sensitive)
+3. Check if permission has expired (`expiresAt` in the past)
+4. Confirm the permission type is correct ("start" vs "Start")
+5. Look for both `userId` and `roleId` entries
+</Accordion>
+
+<Accordion title="Cannot create profile">
+1. Ensure you have administrator permissions in Discord
+2. Verify the bot has database access
+3. Check that the role ID is valid (not deleted role)
+4. Confirm guild ID matches your server
+</Accordion>
+
+<Accordion title="Permission grants not persisting">
+1. Check database connection status
+2. Verify `grantedBy` user exists
+3. Ensure no database constraints are failing
+4. Look for errors in bot logs during grant operation
+</Accordion>
+
+## Advanced Patterns
+
+### Inherit Permissions via Multiple Roles
+
+Users with multiple roles inherit all permissions:
+
+```
+User has: @Support + @VM-Dev
+Permissions: ticket management + dev VM control
+```
+
+The bot combines permissions from all matching profiles.
+
+### Time-Based Access
+
+Create rotating permissions:
+
+```typescript
+// On-call engineer gets 24-hour VM access
+expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+```
+
+Automate renewal for recurring on-call shifts.
+
+### Emergency Override
+
+Create an emergency profile:
+
+- Linked to `@Emergency` role
+- All VM permissions
+- Short expiration (1 hour)
+- Heavily audited (alerts on use)
+
+Grant temporarily during incidents, auto-expires after.
+
+## Summary
+
+BotTroner's permission system provides:
+
+✅ **Flexible control**: Role-based, user-specific, and VM-specific permissions  
+✅ **Temporary access**: Time-limited permissions with automatic expiration  
+✅ **Complete audit trail**: Track who granted what and when  
+✅ **Security first**: Principle of least privilege built-in  
+✅ **Scalable**: Indexed database for fast permission checks  
+
+By properly configuring profiles and permissions, you can ensure secure, organized access to BotTroner's features.

@@ -1,0 +1,174 @@
+---
+title: 'Admin Commands'
+description: 'Administrative commands for bot management and server control'
+---
+
+# Admin Commands
+
+Administrative commands for server management, announcements, and bot monitoring.
+
+## announce
+
+Send a formatted announcement to a designated channel using an interactive modal.
+
+<ParamField path="channel" type="channel" required>
+  Channel where the announcement will be sent (must be a text or announcement channel)
+</ParamField>
+
+**Example:**
+```
+/announce channel:#announcements
+```
+
+### How It Works
+
+1. Run the command with the target channel
+2. A modal will appear prompting you for:
+   - **Title** (max 100 characters)
+   - **Message** (10-2000 characters)
+3. Submit the modal
+4. The announcement is formatted and posted to the specified channel
+
+<Accordion title="Announcement Format">
+  The bot will create a professionally formatted embed with your title and message, making announcements stand out in the channel.
+</Accordion>
+
+**Supported Channel Types:**
+- Text channels
+- Announcement channels
+
+<Note>
+  This command requires administrator permissions to prevent unauthorized announcements.
+</Note>
+
+---
+
+## guilds
+
+Display information about all servers (guilds) where the bot is currently active.
+
+**Example:**
+```
+/guilds
+```
+
+### Information Displayed
+
+For each server, the command shows:
+- **Server Name**
+- **Server ID**
+- **Member Count**
+- **Owner ID**
+
+### Features
+
+- **Pagination**: Results are paginated for easy browsing
+- **Interactive**: Use navigation buttons to move between pages
+- **Ephemeral**: Only you can see the response (private)
+- **Auto-cleanup**: Buttons are removed after 5 minutes of inactivity
+
+<Accordion title="Use Cases">
+  - Monitor bot deployment across servers
+  - Track server growth and member counts
+  - Identify server owners for administrative purposes
+  - Audit bot presence in your infrastructure
+</Accordion>
+
+<Note>
+  This is a bot owner command intended for monitoring and administration. The response is private and only visible to you.
+</Note>
+
+---
+
+## lock
+
+Lock or unlock a channel to prevent or allow messages from regular users.
+
+<ParamField path="state" type="boolean" required>
+  Lock state - `true` to lock the channel, `false` to unlock
+</ParamField>
+
+<ParamField path="duration" type="number" optional>
+  Duration in minutes for automatic unlock (1-1440 minutes / 24 hours). Use -1 for permanent lock.
+</ParamField>
+
+**Examples:**
+```
+/lock state:true
+/lock state:true duration:30
+/lock state:false
+```
+
+### Behavior
+
+**When Locking (state: true):**
+- Removes send message permissions for all users without `ManageMessages` permission
+- Moderators and admins can still send messages
+- If duration is specified, the channel automatically unlocks after that time
+
+**When Unlocking (state: false):**
+- Restores send message permissions for all users
+- Duration parameter is ignored
+
+### Duration Values
+
+<ParamField path="duration" type="number">
+  - **Not specified**: Permanent lock until manually unlocked
+  - **-1**: Explicitly permanent lock
+  - **1-1440**: Minutes until automatic unlock (max 24 hours)
+</ParamField>
+
+### Use Cases
+
+<Accordion title="Common Scenarios">
+  **Temporary Lockdown**
+  ```
+  /lock state:true duration:15
+  ```
+  Useful during spam attacks or heated discussions - auto-unlocks after 15 minutes.
+  
+  **Event Management**
+  ```
+  /lock state:true duration:60
+  ```
+  Lock channel before an event, let staff prepare, auto-unlock when event starts.
+  
+  **Permanent Lock**
+  ```
+  /lock state:true
+  ```
+  For announcement-only channels or archived content.
+  
+  **Emergency Unlock**
+  ```
+  /lock state:false
+  ```
+  Quickly restore access if needed.
+</Accordion>
+
+<Note>
+  Users with `ManageMessages` permission are never affected by channel locks and can always send messages.
+</Note>
+
+---
+
+## Permissions
+
+All admin commands require elevated permissions:
+
+| Command | Required Permission | Notes |
+|---------|-------------------|-------|
+| `/announce` | Administrator | Prevents unauthorized announcements |
+| `/guilds` | Bot Owner | Sensitive bot information |
+| `/lock` | Manage Messages | Channel moderation capability |
+
+---
+
+## Security Considerations
+
+<Accordion title="Best Practices">
+  - **announce**: Only grant to trusted moderators to prevent spam
+  - **guilds**: Bot owner only - contains sensitive server information
+  - **lock**: Coordinate with your moderation team to avoid confusion
+  - **duration**: Use shorter durations for testing, longer for planned events
+</Accordion>

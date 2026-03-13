@@ -1,0 +1,345 @@
+---
+title: "Announcement System"
+description: "Learn how to create and send rich, formatted announcements to your Discord server using BotTroner's announcement system."
+---
+
+## Overview
+
+BotTroner's announcement system allows administrators to create beautifully formatted announcements with embeds, custom fields, images, and rich formatting. The system includes a preview-and-confirm workflow to prevent mistakes.
+
+## Creating Announcements
+
+<Steps>
+  <Step title="Run the announce command">
+    Execute `/announce channel:[#channel]`
+    
+    Specify the text or announcement channel where the announcement will be posted.
+    
+    The command accepts both `GuildText` and `GuildAnnouncement` channel types.
+  </Step>
+  
+  <Step title="Fill out the modal form">
+    A modal appears with two fields:
+    
+    **Title** (Required)
+    - Maximum 100 characters
+    - Appears as the embed title
+    
+    **Message** (Required)
+    - Minimum 10 characters
+    - Maximum 2000 characters
+    - Supports advanced formatting (see below)
+  </Step>
+  
+  <Step title="Review the preview">
+    After submitting the modal, you'll see:
+    - A formatted preview of your announcement
+    - The embed exactly as it will appear to users
+    - Two action buttons: "✅ Confirmar y Enviar" and "❌ Cancelar"
+    
+    This preview is ephemeral (only you can see it).
+  </Step>
+  
+  <Step title="Confirm or cancel">
+    - Click **"✅ Confirmar y Enviar"** to post the announcement
+    - Click **"❌ Cancelar"** to discard the announcement
+    
+    You have 5 minutes to confirm before the announcement expires.
+  </Step>
+</Steps>
+
+<Note>
+Only the person who created the announcement can confirm or cancel it. If you close the preview message, the announcement will automatically expire after 5 minutes.
+</Note>
+
+## Message Formatting
+
+BotTroner supports advanced formatting in announcement messages:
+
+### Basic Formatting
+
+Use standard Discord markdown:
+
+```
+**Bold text**
+*Italic text*
+***Bold and italic***
+__Underline__
+~~Strikethrough~~
+`Code`
+```
+
+### Custom Fields
+
+Create separate sections in your announcement using headers:
+
+```
+Your main message here.
+
+# First Section
+Content for the first section.
+
+# Second Section
+Content for the second section.
+
+# Third Section
+Content for the third section.
+```
+
+Each line starting with `#` creates a new embed field:
+- The text after `#` becomes the field name
+- All following lines (until the next `#`) become the field value
+- Fields appear as separate sections in the embed
+
+<Note>
+Content before the first `#` becomes the embed description. Content after a `#` is grouped into that field.
+</Note>
+
+### Adding Images
+
+Include an image in your announcement:
+
+```
+[image]https://example.com/image.png
+
+Your message text here.
+```
+
+Supported formats:
+- PNG (`.png`)
+- JPEG (`.jpg`, `.jpeg`)
+- GIF (`.gif`)
+- WebP (`.webp`)
+
+The `[image]` tag and URL are automatically removed from the visible message, and the image appears at the bottom of the embed.
+
+<Warning>
+The image URL must be publicly accessible. Direct image URLs must end with the file extension (`.png`, `.jpg`, etc.).
+</Warning>
+
+### Complete Example
+
+Here's a full announcement with all formatting options:
+
+```
+Exciting news for our community!
+
+# What's New
+We've launched **three major features** this week:
+- Advanced VM monitoring
+- Multi-language ticket support
+- Custom role permissions
+
+# How to Get Started
+Check out our documentation at https://docs.example.com
+
+Have questions? Open a ticket in <#123456789>!
+
+# Important Dates
+**Beta Testing**: March 15-20
+**Full Launch**: March 25
+
+[image]https://example.com/announcement-banner.png
+```
+
+This creates an embed with:
+- Main description with the "Exciting news" text
+- Three separate fields for each `#` section
+- An image at the bottom
+- Rich formatting (bold, links, etc.)
+
+## Preview System
+
+When you submit an announcement, BotTroner processes it and shows a preview:
+
+### Preview Features
+
+- **Exact replica**: The preview matches exactly what users will see
+- **All formatting applied**: Fields, images, and text formatting are rendered
+- **Metadata**: Shows who created the announcement and when
+- **Color**: Announcements use Discord's blurple color (`#5865F2`)
+
+### Confirmation Workflow
+
+<Steps>
+  <Step title="Modal submitted">
+    Your announcement data is stored temporarily with a unique hash ID.
+    
+    The data is saved in `client.announcements` Map with the structure:
+    ```typescript
+    {
+      channelId: string,
+      title: string,
+      message: string,
+      fields: Array<{name: string, value: string}>,
+      imatge?: string,
+      userId: string
+    }
+    ```
+  </Step>
+  
+  <Step title="Preview displayed">
+    The bot creates an embed preview and shows two buttons:
+    - `announce-confirm_{hash}`: Confirm and send
+    - `announce-cancel_{hash}`: Cancel
+    
+    The hash links the buttons to your specific announcement.
+  </Step>
+  
+  <Step title="User confirms">
+    When you click confirm:
+    1. Bot verifies you're the creator
+    2. Fetches the target channel
+    3. Creates the final embed
+    4. Sends to the channel
+    5. Removes the preview
+    6. Deletes the temporary data
+  </Step>
+  
+  <Step title="Auto-expiration">
+    If you don't confirm within 5 minutes:
+    - The temporary data is automatically deleted
+    - You'll see an error if you try to confirm
+    - You'll need to create a new announcement
+  </Step>
+</Steps>
+
+## Technical Details
+
+### Modal Structure
+
+The announcement modal (`announce-modal`) includes:
+
+```typescript
+// Title Input
+Custom ID: 'title'
+Style: Short (single line)
+Max Length: 100 characters
+Required: Yes
+
+// Message Input
+Custom ID: 'message'
+Style: Paragraph (multi-line)
+Min Length: 10 characters
+Max Length: 2000 characters
+Required: Yes
+```
+
+### Button Components
+
+**Confirm Button**
+- Custom ID: `announce-confirm_{hash}`
+- Style: Success (green)
+- Label: "✅ Confirmar y Enviar"
+
+**Cancel Button**
+- Custom ID: `announce-cancel_{hash}`
+- Style: Danger (red)
+- Label: "❌ Cancelar"
+
+### Image Parsing
+
+The system uses this regex to detect images:
+
+```regex
+/\[image\](https?:\/\/[^\s]+\.(?:png|jpg|jpeg|gif|webp))/i
+```
+
+This matches:
+- `[image]` tag
+- HTTP or HTTPS URL
+- Image file extension
+
+### Field Parsing
+
+Lines starting with `#` are parsed as field headers:
+
+1. Split message by newlines
+2. When `#` is found, previous field content is saved
+3. Text after `#` becomes the new field name
+4. Subsequent lines become the field value
+5. Process repeats for each `#`
+
+## Permissions Required
+
+To use the announcement system:
+
+<Warning>
+The bot needs these permissions in the target channel:
+- **Send Messages**: To post the announcement
+- **Embed Links**: To create the rich embed
+
+You (the user) must have appropriate permissions to use the `/announce` command (typically Administrator or a custom role).
+</Warning>
+
+## Workflow Diagram
+
+<Steps>
+  <Step title="Command executed">
+    `/announce channel:[#channel]` → Opens modal
+  </Step>
+  
+  <Step title="Modal submitted">
+    `announce-modal` → Processes formatting → Shows preview
+  </Step>
+  
+  <Step title="Confirmation">
+    `announce-confirm` button → Sends to channel
+    
+    OR
+    
+    `announce-cancel` button → Discards announcement
+  </Step>
+  
+  <Step title="Completion">
+    Preview removed → Data cleaned up → Announcement live
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<Accordion title="Image not displaying">
+- Verify the URL is publicly accessible (not behind authentication)
+- Ensure the URL ends with a valid image extension
+- Check that the URL uses `http://` or `https://`
+- Try the image URL in a browser to confirm it works
+- Make sure there are no spaces in the URL
+</Accordion>
+
+<Accordion title="Fields not appearing">
+- Each field header must start with `#` at the beginning of a line
+- There must be content below the `#` line
+- Empty fields are not displayed
+- Check for correct line breaks between sections
+</Accordion>
+
+<Accordion title="Announcement expired error">
+- You waited more than 5 minutes to confirm
+- The bot was restarted (clearing the temporary Map)
+- Create a new announcement using `/announce` again
+</Accordion>
+
+<Accordion title="Permission denied error">
+- Verify the bot has Send Messages and Embed Links permissions in the target channel
+- Ensure the channel ID hasn't changed or been deleted
+- Check if the channel is archived (can't send to archived channels)
+</Accordion>
+
+<Accordion title="Only I can see the preview">
+- This is intentional! The preview is ephemeral (private)
+- Only you can see the preview and confirmation buttons
+- After confirming, everyone in the target channel will see the announcement
+</Accordion>
+
+## Best Practices
+
+1. **Use fields for organization**: Break long announcements into logical sections with `#` headers
+2. **Preview carefully**: Always review the preview before confirming
+3. **Test in a private channel first**: Try your formatting in a staff-only channel before posting publicly
+4. **Keep titles concise**: The 100-character limit ensures titles fit on all devices
+5. **Optimize images**: Use compressed images for faster loading
+6. **Include calls-to-action**: Tell users what to do next (check a channel, open a ticket, etc.)
+7. **Mention relevant channels**: Link to related channels using `<#channel-id>` format
+8. **Use Discord formatting**: Leverage bold, italic, and other Discord markdown for emphasis
+9. **Confirm quickly**: Don't let announcements expire - confirm within 5 minutes
+10. **Proofread**: Check spelling and grammar before confirming

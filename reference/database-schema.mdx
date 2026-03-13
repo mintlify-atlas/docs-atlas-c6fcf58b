@@ -1,0 +1,563 @@
+---
+title: Database Schema
+description: Complete Prisma database schema documentation for BotTroner
+---
+
+BotTroner uses Prisma ORM with MySQL as the database provider. The schema is organized into several functional areas: guild configuration, ticketing, virtualization, and permissions.
+
+## Connection Configuration
+
+```prisma
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+```
+
+## Core Models
+
+### guilds
+
+Stores per-guild configuration and settings.
+
+<Accordion title="Schema Definition">
+```prisma
+model guilds {
+  id                    String                  @id @db.VarChar(25)
+  lang                  String?                 @default("es-es") @db.VarChar(10)
+  TicketChannel         String?                 @db.VarChar(30)
+  TicketTranscripts     String?                 @db.VarChar(30)
+  TicketMsg             String?                 @db.VarChar(30)
+  TicketOpinions        String?                 @db.VarChar(30)
+  proxmoxLogs           String?                 @db.VarChar(30)
+  image                 String?                 @db.VarChar(250)
+  mail                  mail?
+  perfils               perfils[]
+  virtualization_panels virtualization_panels[]
+  guilds_commandos      guilds_commandos[]
+}
+```
+</Accordion>
+
+<ResponseField name="id" type="String" required>
+  Discord guild ID (primary key)
+</ResponseField>
+
+<ResponseField name="lang" type="String" default="es-es">
+  Guild language preference for localization
+</ResponseField>
+
+<ResponseField name="TicketChannel" type="String">
+  Channel ID where the ticket creation message is posted
+</ResponseField>
+
+<ResponseField name="TicketTranscripts" type="String">
+  Channel ID where ticket transcripts are saved
+</ResponseField>
+
+<ResponseField name="TicketMsg" type="String">
+  Message ID of the ticket creation interface
+</ResponseField>
+
+<ResponseField name="TicketOpinions" type="String">
+  Channel ID for ticket feedback and opinions
+</ResponseField>
+
+<ResponseField name="proxmoxLogs" type="String">
+  Channel ID for Proxmox/virtualization logs
+</ResponseField>
+
+<ResponseField name="image" type="String">
+  Custom guild image URL
+</ResponseField>
+
+### guilds_commandos
+
+Manages which commands are enabled per guild.
+
+<Accordion title="Schema Definition">
+```prisma
+model guilds_commandos {
+  guildId String  @db.VarChar(50)
+  CommId  String  @db.VarChar(50)
+  enabled Boolean @default(false)
+  guilds  guilds  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, CommId])
+}
+```
+</Accordion>
+
+<ResponseField name="guildId" type="String" required>
+  Reference to guilds.id
+</ResponseField>
+
+<ResponseField name="CommId" type="String" required>
+  Command identifier
+</ResponseField>
+
+<ResponseField name="enabled" type="Boolean" default={false}>
+  Whether the command is enabled for this guild
+</ResponseField>
+
+<Note>
+The composite primary key ensures each command can only be registered once per guild.
+</Note>
+
+## Ticketing System
+
+### tickets
+
+Stores individual ticket instances.
+
+<Accordion title="Schema Definition">
+```prisma
+model tickets {
+  id                 Int                @id @default(autoincrement())
+  guildId            String             @db.VarChar(25)
+  channelId          String             @db.VarChar(25)
+  usrId              String             @db.VarChar(25)
+  category           Int
+  transcript         String?            @db.Text
+  closed             Boolean            @default(false)
+  CreatedAt          DateTime           @default(now()) @db.Timestamp(0)
+  tickets_categories tickets_categories @relation(fields: [category], references: [id])
+
+  @@index([category])
+  @@index([channelId])
+  @@index([guildId])
+  @@index([usrId])
+}
+```
+</Accordion>
+
+<ResponseField name="id" type="Int" required>
+  Auto-incrementing ticket ID
+</ResponseField>
+
+<ResponseField name="guildId" type="String" required>
+  Guild where ticket was created
+</ResponseField>
+
+<ResponseField name="channelId" type="String" required>
+  Discord channel ID for this ticket
+</ResponseField>
+
+<ResponseField name="usrId" type="String" required>
+  User who created the ticket
+</ResponseField>
+
+<ResponseField name="category" type="Int" required>
+  Reference to tickets_categories.id
+</ResponseField>
+
+<ResponseField name="transcript" type="String">
+  HTML transcript of ticket conversation
+</ResponseField>
+
+<ResponseField name="closed" type="Boolean" default={false}>
+  Whether the ticket is closed
+</ResponseField>
+
+<ResponseField name="CreatedAt" type="DateTime">
+  Timestamp when ticket was created
+</ResponseField>
+
+### tickets_categories
+
+Defines ticket categories for organization.
+
+<Accordion title="Schema Definition">
+```prisma
+model tickets_categories {
+  id          Int       @id @default(autoincrement())
+  guildId     String    @db.VarChar(25)
+  name        String    @db.VarChar(30)
+  description String    @db.VarChar(100)
+  CategId     String?   @db.VarChar(25)
+  tickets     tickets[]
+
+  @@index([guildId])
+}
+```
+</Accordion>
+
+<ResponseField name="id" type="Int" required>
+  Category ID
+</ResponseField>
+
+<ResponseField name="guildId" type="String" required>
+  Guild this category belongs to
+</ResponseField>
+
+<ResponseField name="name" type="String" required>
+  Display name for the category
+</ResponseField>
+
+<ResponseField name="description" type="String" required>
+  Category description
+</ResponseField>
+
+<ResponseField name="CategId" type="String">
+  Discord category channel ID where ticket channels are created
+</ResponseField>
+
+## Virtualization System
+
+### virtualization_panels
+
+Stores configuration for virtualization providers (Proxmox, VMware, etc.).
+
+<Accordion title="Schema Definition">
+```prisma
+model virtualization_panels {
+  id          Int      @id @default(autoincrement()) @db.UnsignedInt
+  guildId     String   @db.VarChar(30)
+  name        String   @db.VarChar(50)
+  type        String   @db.VarChar(20)
+  apiUrl      String   @db.VarChar(255)
+  credentials Json
+  config      Json?
+  active      Boolean  @default(true)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  guilds      guilds   @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  vmMonitors  vm_monitors[]
+
+  @@unique([guildId, name])
+  @@index([guildId, type])
+  @@index([guildId, isDefault])
+}
+```
+</Accordion>
+
+<ResponseField name="id" type="Int" required>
+  Panel ID (auto-increment)
+</ResponseField>
+
+<ResponseField name="guildId" type="String" required>
+  Guild this panel belongs to
+</ResponseField>
+
+<ResponseField name="name" type="String" required>
+  Descriptive panel name (must be unique per guild)
+</ResponseField>
+
+<ResponseField name="type" type="String" required>
+  Provider type: 'proxmox', 'vmware', 'hyper-v', etc.
+</ResponseField>
+
+<ResponseField name="apiUrl" type="String" required>
+  Base API URL for the virtualization platform
+</ResponseField>
+
+<ResponseField name="credentials" type="Json" required>
+  Encrypted credentials (token, user/pass, etc.)
+</ResponseField>
+
+<ResponseField name="config" type="Json">
+  Provider-specific configuration
+</ResponseField>
+
+<ResponseField name="active" type="Boolean" default={true}>
+  Whether the panel is active
+</ResponseField>
+
+<ResponseField name="isDefault" type="Boolean" default={false}>
+  Default panel for this guild
+</ResponseField>
+
+<Note>
+Credentials are encrypted using the crypto utility before storage. See `src/class/virtualization/VirtualizationManager.ts:151`
+</Note>
+
+### vm_monitors
+
+Tracks active VM monitoring messages that auto-update.
+
+<Accordion title="Schema Definition">
+```prisma
+model vm_monitors {
+  id        Int      @id @default(autoincrement())
+  guildId   String   @db.VarChar(50)
+  channelId String   @db.VarChar(50)
+  messageId String   @unique @db.VarChar(50)
+  panelId   Int      @db.UnsignedInt
+  vmId      String   @db.VarChar(50)
+  userId    String   @db.VarChar(50)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  panel     virtualization_panels @relation(fields: [panelId], references: [id], onDelete: Cascade)
+}
+```
+</Accordion>
+
+<ResponseField name="messageId" type="String" required>
+  Discord message ID being monitored (unique)
+</ResponseField>
+
+<ResponseField name="panelId" type="Int" required>
+  Reference to virtualization_panels.id
+</ResponseField>
+
+<ResponseField name="vmId" type="String" required>
+  Virtual machine identifier
+</ResponseField>
+
+<ResponseField name="userId" type="String" required>
+  User who initiated the monitor
+</ResponseField>
+
+### vm_action_logs
+
+Audit log for VM actions.
+
+<Accordion title="Schema Definition">
+```prisma
+model vm_action_logs {
+  id         Int      @id @default(autoincrement())
+  vmId       String   @db.VarChar(50)
+  userId     String   @db.VarChar(25)
+  action     String   @db.VarChar(50)
+  status     String   @db.VarChar(20)
+  details    Json?
+  error      String?  @db.Text
+  executedAt DateTime @default(now())
+
+  @@index([vmId, executedAt])
+  @@index([userId, executedAt])
+}
+```
+</Accordion>
+
+<ResponseField name="action" type="String" required>
+  Action type: start, stop, restart, pause, resume, reset, suspend
+</ResponseField>
+
+<ResponseField name="status" type="String" required>
+  Result status: success, error, pending
+</ResponseField>
+
+<ResponseField name="details" type="Json">
+  Additional action details
+</ResponseField>
+
+<ResponseField name="error" type="String">
+  Error message if action failed
+</ResponseField>
+
+### vm_permissions
+
+Granular permissions for VM access control.
+
+<Accordion title="Schema Definition">
+```prisma
+model vm_permissions {
+  id          Int       @id @default(autoincrement())
+  vmId        String    @db.VarChar(50)
+  userId      String?   @db.VarChar(25)
+  roleId      String?   @db.VarChar(25)
+  permissions Json
+  grantedBy   String    @db.VarChar(25)
+  grantedAt   DateTime  @default(now())
+  expiresAt   DateTime?
+
+  @@index([vmId])
+  @@index([userId])
+  @@index([roleId])
+}
+```
+</Accordion>
+
+<ResponseField name="userId" type="String">
+  User-specific permission (mutually exclusive with roleId)
+</ResponseField>
+
+<ResponseField name="roleId" type="String">
+  Role-based permission (mutually exclusive with userId)
+</ResponseField>
+
+<ResponseField name="permissions" type="Json" required>
+  Array of permissions: ['start', 'stop', 'restart', 'console', 'stats'] or ['*'] for all
+</ResponseField>
+
+<ResponseField name="grantedBy" type="String" required>
+  User ID who granted the permissions
+</ResponseField>
+
+<ResponseField name="expiresAt" type="DateTime">
+  Optional expiration for temporary permissions
+</ResponseField>
+
+## Permissions System
+
+### perfils
+
+Role-based permission profiles.
+
+<Accordion title="Schema Definition">
+```prisma
+model perfils {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(30)
+  guildId         String            @db.VarChar(30)
+  roleId          String            @db.VarChar(30)
+  perfil_permisos perfil_permisos[]
+  guilds          guilds            @relation(fields: [guildId], references: [id], onDelete: Cascade)
+
+  @@index([guildId, name])
+  @@index([guildId, roleId])
+}
+```
+</Accordion>
+
+### permisos
+
+Defines available permissions.
+
+<Accordion title="Schema Definition">
+```prisma
+model permisos {
+  id              Int               @id @default(autoincrement())
+  name            String            @db.VarChar(50)
+  Descripcion     String?           @db.VarChar(255)
+  perfil_permisos perfil_permisos[]
+}
+```
+</Accordion>
+
+### perfil_permisos
+
+Junction table linking profiles to permissions.
+
+<Accordion title="Schema Definition">
+```prisma
+model perfil_permisos {
+  perfilId Int
+  permId   Int
+  perfils  perfils  @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  permisos permisos @relation(fields: [permId], references: [id], onDelete: Cascade)
+
+  @@id([perfilId, permId])
+  @@index([permId])
+}
+```
+</Accordion>
+
+## Internationalization
+
+### traducciones
+
+Stores translation strings for multi-language support.
+
+<Accordion title="Schema Definition">
+```prisma
+model traducciones {
+  id    Int    @id @default(autoincrement())
+  lang  String @default("") @db.VarChar(5)
+  key   String @default("") @db.VarChar(255)
+  value String @db.LongText
+
+  @@unique([lang, id])
+  @@index([lang])
+}
+```
+</Accordion>
+
+<ResponseField name="lang" type="String" required>
+  Language code (e.g., "es-es", "en-us")
+</ResponseField>
+
+<ResponseField name="key" type="String" required>
+  Translation key identifier
+</ResponseField>
+
+<ResponseField name="value" type="String" required>
+  Translated text value
+</ResponseField>
+
+## Mail Configuration
+
+### mail
+
+Email server configuration for guilds.
+
+<Accordion title="Schema Definition">
+```prisma
+model mail {
+  guildId   String  @id @db.VarChar(30)
+  host      String? @db.VarChar(30)
+  port      Int     @default(465)
+  secure    Int     @default(1) @db.TinyInt
+  loginType String  @db.VarChar(50)
+  loginUser String  @default("") @db.VarChar(255)
+  loginPass String  @default("") @db.VarChar(255)
+  guilds    guilds  @relation(fields: [guildId], references: [id])
+}
+```
+</Accordion>
+
+<ResponseField name="guildId" type="String" required>
+  Guild ID (primary key, one-to-one with guilds)
+</ResponseField>
+
+<ResponseField name="host" type="String">
+  SMTP server hostname
+</ResponseField>
+
+<ResponseField name="port" type="Int" default={465}>
+  SMTP server port
+</ResponseField>
+
+<ResponseField name="secure" type="Int" default={1}>
+  Use TLS/SSL (1 = yes, 0 = no)
+</ResponseField>
+
+<ResponseField name="loginType" type="String" required>
+  Authentication method
+</ResponseField>
+
+<ResponseField name="loginUser" type="String">
+  SMTP username
+</ResponseField>
+
+<ResponseField name="loginPass" type="String">
+  SMTP password
+</ResponseField>
+
+## Database Access
+
+Access the Prisma client in your code:
+
+```typescript
+import { prisma } from "@class/prismaClient";
+
+// Example: Fetch guild configuration
+const guild = await prisma.guilds.findUnique({
+  where: { id: guildId },
+  include: {
+    virtualization_panels: true,
+    perfils: true
+  }
+});
+```
+
+The Prisma client is also available through the ExtendedClient:
+
+```typescript
+client.prisma.tickets.create({
+  data: {
+    guildId: interaction.guild.id,
+    channelId: channel.id,
+    usrId: interaction.user.id,
+    category: categoryId
+  }
+});
+```
+
+See `src/class/extendClient.ts:16` for client integration.

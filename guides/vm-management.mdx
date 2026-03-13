@@ -1,0 +1,255 @@
+---
+title: 'VM Management'
+description: 'Learn how to manage virtual machines using BotTroner, including listing VMs, checking status, performing actions, and monitoring VM health.'
+---
+
+## Overview
+
+BotTroner provides comprehensive virtual machine management capabilities through Discord slash commands. You can control VMs across multiple virtualization panels (Proxmox, VMware, Hyper-V), monitor their status in real-time, and execute actions directly from Discord.
+
+## Prerequisites
+
+<Note>
+Before using VM management features, your server administrator must configure at least one virtualization panel using `/vm panel new`.
+</Note>
+
+## Available Commands
+
+### Listing Virtual Machines
+
+View all available VMs across your configured panels:
+
+<Steps>
+  <Step title="Execute the list command">
+    Run `/vm list` to see all VMs, or `/vm list panel:[panel-id]` to filter by a specific panel.
+  </Step>
+  
+  <Step title="Review VM information">
+    The bot will display a list of all virtual machines with their current status, including VM ID, name, and state (running, stopped, paused).
+  </Step>
+</Steps>
+
+### Checking VM Status
+
+Get detailed information about a specific virtual machine:
+
+<Steps>
+  <Step title="Run the status command">
+    Execute `/vm status panel:[panel-id] vm-id:[vm-id]`
+  </Step>
+  
+  <Step title="View detailed metrics">
+    The bot will show comprehensive VM details including:
+    - Current state (running, stopped, paused)
+    - Resource usage (CPU, memory, disk)
+    - Network information
+    - Uptime statistics
+  </Step>
+</Steps>
+
+## VM Actions
+
+Perform operations on your virtual machines directly from Discord:
+
+<Steps>
+  <Step title="Choose your action">
+    Use `/vm action panel:[panel-id] vm-id:[vm-id] action:[action-type]`
+    
+    Available actions:
+    - **Start**: Power on the VM
+    - **Stop**: Gracefully shut down the VM
+    - **Restart**: Reboot the VM
+    - **Pause**: Suspend VM execution
+    - **Resume**: Resume a paused VM
+    - **Reset**: Force restart the VM
+  </Step>
+  
+  <Step title="Confirm the action">
+    The bot will execute the action and provide feedback on success or failure.
+  </Step>
+  
+  <Step title="Check action logs">
+    All VM actions are logged with timestamps, user information, and execution status in the database (`vm_action_logs` table).
+  </Step>
+</Steps>
+
+<Warning>
+Destructive actions like **Stop** and **Reset** will affect running services. Always ensure you're targeting the correct VM.
+</Warning>
+
+## VM Monitoring
+
+Set up real-time monitoring for virtual machines with automatic status updates:
+
+### Start Monitoring
+
+<Steps>
+  <Step title="Initiate monitoring">
+    Run `/vm monitor start panel:[panel-id] vm-id:[vm-id] user:[@user]`
+    
+    This creates a dedicated monitoring panel for the specified user.
+  </Step>
+  
+  <Step title="Monitoring panel created">
+    The bot sends a message to the specified user with:
+    - Real-time VM status display
+    - Interactive control buttons (Start, Stop, Restart)
+    - Auto-updating metrics
+    - Quick action buttons
+  </Step>
+  
+  <Step title="Use interactive controls">
+    Users can click the buttons on the monitoring panel to:
+    - **Start VM**: Powers on the virtual machine
+    - **Stop VM**: Gracefully shuts down the VM
+    - **Restart VM**: Reboots the virtual machine
+    - **Stop Monitoring**: Removes the monitoring panel
+  </Step>
+</Steps>
+
+### Stop Monitoring
+
+<Steps>
+  <Step title="End monitoring session">
+    Execute `/vm monitor stop panel:[panel-id] vm-id:[vm-id]`
+  </Step>
+  
+  <Step title="Panel removed">
+    The monitoring message is deleted and the monitoring session ends.
+  </Step>
+</Steps>
+
+<Note>
+Monitoring panels automatically update VM status at regular intervals. The monitoring data is stored in the `vm_monitors` table.
+</Note>
+
+## Panel Management
+
+### Listing Panels
+
+View all configured virtualization panels:
+
+```
+/vm panel list
+```
+
+This displays all panels with their IDs, names, types, and status.
+
+### Panel Information
+
+Get detailed information about a specific panel:
+
+```
+/vm panel info panel:[panel-id]
+```
+
+Shows:
+- Panel name and type (Proxmox, VMware, etc.)
+- API URL
+- Active status
+- Default panel indicator
+- Creation and update timestamps
+
+### Creating a New Panel
+
+<Steps>
+  <Step title="Run the new panel command">
+    Execute `/vm panel new name:[name] url:[api-url] api-key:[key] provider:[type]`
+    
+    Parameters:
+    - **name**: Descriptive name for the panel
+    - **url**: API endpoint (without https://)
+    - **api-key**: Authentication key or token
+    - **provider**: Type of virtualization platform
+  </Step>
+  
+  <Step title="Panel registered">
+    The bot stores the panel configuration securely with encrypted credentials in the `virtualization_panels` table.
+  </Step>
+</Steps>
+
+<Warning>
+API keys are stored encrypted in the database. Never share your panel credentials.
+</Warning>
+
+### Deleting a Panel
+
+Remove a virtualization panel:
+
+```
+/vm panel delete panel:[panel-id]
+```
+
+<Warning>
+Deleting a panel will also remove all associated VM monitors and logs. This action cannot be undone.
+</Warning>
+
+## Permissions System
+
+BotTroner includes a granular permissions system for VM access:
+
+### Permission Types
+
+The `vm_permissions` table tracks:
+- **start**: Power on VMs
+- **stop**: Shut down VMs
+- **restart**: Reboot VMs
+- **console**: Access VM console
+- **stats**: View VM statistics
+
+### Permission Scope
+
+Permissions can be granted to:
+- Individual users (via Discord user ID)
+- Discord roles (via role ID)
+- Specific VMs or globally
+
+<Note>
+Permissions can be temporary with an expiration date, and all grants are logged with the granting user and timestamp.
+</Note>
+
+## Action Logging
+
+All VM operations are automatically logged in the `vm_action_logs` table:
+
+- **Action type**: start, stop, restart, pause, resume, reset
+- **Execution status**: success, error, pending
+- **User information**: Who performed the action
+- **Timestamp**: When the action occurred
+- **Error details**: If the action failed
+
+This provides a complete audit trail of all VM operations.
+
+## Troubleshooting
+
+<Accordion title="VM action failed">
+Check:
+1. Panel connectivity (verify API URL and credentials)
+2. VM ID is correct (use `/vm list` to confirm)
+3. VM state allows the action (e.g., can't start an already running VM)
+4. Your permissions for the VM
+5. Check action logs for detailed error messages
+</Accordion>
+
+<Accordion title="Monitoring panel not updating">
+- Verify the VM is accessible via the panel API
+- Check if the monitoring entry exists in the database
+- Ensure the bot has permissions to edit messages
+- Try stopping and restarting the monitor
+</Accordion>
+
+<Accordion title="Panel connection issues">
+- Verify API URL is accessible from the bot's network
+- Check that API credentials are valid
+- Ensure the panel type matches the actual provider
+- Look for connection errors in the proxmoxLogs channel (if configured)
+</Accordion>
+
+## Best Practices
+
+1. **Use monitoring for frequently accessed VMs**: Set up monitoring panels for VMs that require regular attention
+2. **Set default panels**: Mark your primary panel as default for easier command usage
+3. **Organize by categories**: Use Discord categories to group ticket channels for different VM types
+4. **Review action logs regularly**: Monitor the `vm_action_logs` to track VM usage patterns
+5. **Implement role-based permissions**: Use Discord roles to control who can perform which actions
+6. **Test actions on non-production VMs first**: Verify your setup works correctly before managing critical systems

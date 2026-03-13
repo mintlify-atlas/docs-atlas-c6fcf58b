@@ -1,0 +1,312 @@
+---
+title: Virtualization Management
+description: Comprehensive VM management system supporting multiple virtualization platforms
+---
+
+BotTroner provides a complete virtualization management system that allows you to control and monitor virtual machines directly from Discord. The system supports multiple providers and offers real-time monitoring capabilities.
+
+## Architecture Overview
+
+The virtualization system is built with a provider-based architecture that allows extensibility to multiple platforms:
+
+<CardGroup cols={2}>
+  <Card title="VirtualizationManager" icon="server">
+    Core management system handling panel connections, VM operations, and permission checks
+  </Card>
+  <Card title="VirtualizationMonitor" icon="chart-line">
+    Real-time monitoring system that updates VM status embeds every 5 seconds
+  </Card>
+  <Card title="Provider System" icon="plug">
+    Pluggable provider architecture (currently supports Proxmox VE)
+  </Card>
+  <Card title="Permission System" icon="lock">
+    Granular per-VM permission control for users and roles
+  </Card>
+</CardGroup>
+
+## Supported Providers
+
+### Proxmox Virtual Environment
+
+The bot currently supports Proxmox VE 8.x with full feature support:
+
+- **Authentication Methods**: API tokens and username/password
+- **VM Types**: KVM virtual machines and LXC containers
+- **Operations**: Start, stop, restart, pause, resume, reset, suspend
+- **Monitoring**: CPU usage, memory usage, network traffic, uptime
+- **Advanced Features**: Console access, VM specs management, logs retrieval
+
+<Note>
+Credentials are encrypted at rest using AES encryption before storage in the database.
+</Note>
+
+## Panel Management
+
+### Adding a Panel
+
+Administrators can add virtualization panels to their guild:
+
+```typescript
+// The system validates credentials before saving
+await virtualizationManager.addPanel(
+  guildId,
+  "Production Proxmox",
+  "proxmox",
+  "https://proxmox.example.com:8006",
+  {
+    type: "token",
+    data: { token: "user@realm!tokenid=secret" }
+  },
+  setAsDefault: true
+);
+```
+
+**Key Features:**
+- Credential validation before storage
+- Support for multiple panels per guild
+- Default panel designation
+- Automatic connection caching
+
+### Panel Configuration
+
+Panels are stored in the `virtualization_panels` table with:
+
+- **name**: Descriptive name for the panel
+- **type**: Provider type (e.g., "proxmox")
+- **apiUrl**: Base API URL
+- **credentials**: Encrypted credentials (JSON)
+- **config**: Optional provider-specific configuration
+- **isDefault**: Whether this is the default panel
+
+## VM Operations
+
+### Listing VMs
+
+The system retrieves all VMs from a panel, supporting both KVM and LXC:
+
+```typescript
+const result = await virtualizationManager.listVMs(panelId);
+if (result.success) {
+  const vms = result.data; // Array of VMStatus objects
+}
+```
+
+**Returned Data:**
+- VM ID, name, node, type (kvm/lxc)
+- Status (running, stopped, paused, suspended)
+- Resource usage (CPU, memory, network)
+- Uptime in seconds
+
+### Executing Actions
+
+All VM actions go through permission checks and audit logging:
+
+```typescript
+const result = await virtualizationManager.executeVMAction(
+  panelId,
+  {
+    vmId: "100",
+    type: "start",
+    options: {}
+  },
+  userId,
+  guildId
+);
+```
+
+**Action Flow:**
+1. Permission check against `vm_permissions` table
+2. Connect to panel (cached if available)
+3. Execute action via provider
+4. Log result to `vm_action_logs` table
+5. Return result to user
+
+<Info>
+All actions are logged with timestamp, user, status, and error details for audit purposes.
+</Info>
+
+## Real-Time Monitoring
+
+The `VirtualizationMonitor` class provides live VM status updates:
+
+### How It Works
+
+<Accordion title="Monitoring System Details">
+  The monitor operates on a 5-second update interval:
+
+  1. **Registration**: Messages are registered via `addMonitor()` with VM details
+  2. **Persistence**: Monitor entries are stored in `vm_monitors` table
+  3. **Update Loop**: Every 5 seconds, the monitor:
+     - Fetches current VM status from panel
+     - Updates Discord message embed
+     - Refreshes control buttons based on VM state
+  4. **Cleanup**: Monitors are removed when messages are deleted or VMs disappear
+
+  **Performance Optimization**: Panel connections are cached and reused across monitor updates.
+</Accordion>
+
+### Adding a Monitor
+
+```typescript
+await monitor.addMonitor({
+  guildId: "123...",
+  channelId: "456...",
+  messageId: "789...",
+  panelId: 1,
+  vmId: "100",
+  userId: "user123",
+  lastUpdate: Date.now()
+});
+```
+
+### Monitor Persistence
+
+Monitors survive bot restarts by loading from the database on startup:
+
+```typescript
+// Loaded automatically in VirtualizationMonitor.start()
+const savedMonitors = await prisma.vm_monitors.findMany();
+```
+
+## Permission System
+
+Granular permissions control who can perform actions on each VM.
+
+### Permission Structure
+
+The `vm_permissions` table supports:
+
+- **Per-User Permissions**: Grant specific users access to VMs
+- **Per-Role Permissions**: Grant Discord roles access to VMs
+- **Action-Level Permissions**: Control specific actions (start, stop, restart, etc.)
+- **Wildcard Support**: Use `*` to grant all permissions
+- **Temporary Permissions**: Optional expiration dates
+
+### Permission Check
+
+```typescript
+const hasPermission = await virtualizationManager.checkVMPermission(
+  userId,
+  vmId,
+  "start",
+  guildId
+);
+```
+
+**Check Logic:**
+1. Query `vm_permissions` for user+VM combination
+2. Check if permission array contains `*` or the specific action
+3. Return true if authorized, false otherwise
+
+<Note>
+Permissions are checked before every VM action. Failed permission checks are logged with "Permission denied" status.
+</Note>
+
+## System Information
+
+Retrieve cluster-wide information:
+
+```typescript
+const info = await virtualizationManager.getSystemInfo(panelId);
+// Returns:
+// - Proxmox version
+// - Node list with status
+// - Resource usage per node (CPU, memory, uptime)
+// - Supported features
+```
+
+## Error Handling
+
+The system uses typed errors with specific error codes:
+
+- `AUTHENTICATION_FAILED`: Invalid credentials or expired session
+- `CONNECTION_FAILED`: Cannot reach panel API
+- `VM_NOT_FOUND`: Requested VM doesn't exist
+- `ACTION_FAILED`: VM action failed to execute
+- `VALIDATION_FAILED`: Invalid input or configuration
+- `UNKNOWN_ERROR`: Unexpected error occurred
+
+### Error Response Structure
+
+```typescript
+interface ManagerResult<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  errorCode?: VirtualizationErrorCode;
+  provider?: string;
+}
+```
+
+## Database Schema
+
+### Core Tables
+
+**virtualization_panels**
+- Stores panel configurations per guild
+- Credentials are encrypted before storage
+- Supports multiple panels with default designation
+
+**vm_action_logs**
+- Audit log of all VM actions
+- Records user, action, status, and errors
+- Indexed by VM ID and timestamp for efficient queries
+
+**vm_permissions**
+- Granular permission control
+- Supports user and role-based access
+- Optional expiration dates for temporary access
+
+**vm_monitors**
+- Persistent monitor registration
+- Links messages to VMs for real-time updates
+- Survives bot restarts
+
+## Configuration
+
+### Cache Settings
+
+Providers support caching to reduce API calls:
+
+```typescript
+config: {
+  cache: {
+    enabled: true,
+    ttl: 30000 // 30 seconds
+  }
+}
+```
+
+### Connection Management
+
+- **Automatic Reconnection**: Connections are tested and reestablished if dropped
+- **Session Management**: Proxmox tickets are refreshed before expiration (2 hours)
+- **Connection Pooling**: Panel connections are cached per panel ID
+- **Graceful Shutdown**: All connections are properly closed on bot shutdown
+
+## User Workflows
+
+### Typical Admin Workflow
+
+1. **Setup Panel**: Add virtualization panel with credentials
+2. **Grant Permissions**: Assign VM permissions to users or roles
+3. **Monitor VMs**: Set up real-time monitoring messages
+4. **Review Logs**: Check action logs for audit purposes
+
+### Typical User Workflow
+
+1. **View VMs**: See available VMs based on permissions
+2. **Check Status**: View real-time VM status and resource usage
+3. **Control VM**: Start/stop/restart VMs with permission checks
+4. **Access Console**: Get console URL for direct VM access
+
+<Info>
+The virtualization system integrates with the bot's permission system, allowing role-based access control through Discord roles.
+</Info>
+
+## Source Code Reference
+
+- VirtualizationManager: `src/class/virtualization/VirtualizationManager.ts:22`
+- VirtualizationMonitor: `src/class/virtualization/VirtualizationMonitor.ts:18`
+- ProxmoxProvider: `src/class/virtualization/providers/ProxmoxProvider.ts:44`
+- Database Schema: `prisma/schema.prisma:75-127`

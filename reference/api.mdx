@@ -1,0 +1,860 @@
+---
+title: API Reference
+description: Public classes, methods, and interfaces for BotTroner development
+---
+
+This reference documents the public API for extending and working with BotTroner's core systems.
+
+## ExtendedClient API
+
+**Location**: `src/class/extendClient.ts`
+
+The main client class that extends Discord.js Client.
+
+### Properties
+
+<ResponseField name="client.prisma" type="PrismaClient">
+  Access to the Prisma database client
+  
+  ```typescript
+  const guild = await client.prisma.guilds.findUnique({
+    where: { id: guildId }
+  });
+  ```
+</ResponseField>
+
+<ResponseField name="client.commands" type="Map<string, CommandBuilder>">
+  Map of all loaded commands
+  
+  ```typescript
+  const pingCommand = client.commands.get('ping');
+  ```
+</ResponseField>
+
+<ResponseField name="client.components" type="Map<string, any>">
+  Map of all loaded components
+</ResponseField>
+
+<ResponseField name="client.buttons" type="Map<string, any>">
+  Filtered map of button components only
+</ResponseField>
+
+<ResponseField name="client.modals" type="Map<string, any>">
+  Filtered map of modal components only
+</ResponseField>
+
+<ResponseField name="client.selectMenus" type="Map<string, any>">
+  Filtered map of select menu components only
+</ResponseField>
+
+<ResponseField name="client.virtualization" type="VirtualizationManager">
+  Access to the virtualization management system
+  
+  ```typescript
+  const vms = await client.virtualization.listVMs(panelId);
+  ```
+</ResponseField>
+
+<ResponseField name="client.ticket" type="Tickets">
+  Access to the ticket management system
+  
+  ```typescript
+  await client.ticket.newTicket(interaction, categoryId, info);
+  ```
+</ResponseField>
+
+<ResponseField name="client.logger" type="Logger">
+  Pino logger instance with module context
+</ResponseField>
+
+### Methods
+
+<Accordion title="client.start()">
+  Initializes the bot and logs in to Discord.
+  
+  ```typescript
+  async start(): Promise<void>
+  ```
+  
+  **Process**:
+  1. Logs in to Discord using `process.env.botToken`
+  2. Starts the virtualization monitor
+  3. Calls `prepare()` to load modules
+  
+  **Throws**: Logs errors via logger
+</Accordion>
+
+<Accordion title="client.shutdown()">
+  Performs graceful shutdown of all systems.
+  
+  ```typescript
+  async shutdown(): Promise<void>
+  ```
+  
+  **Process**:
+  1. Stops virtualization monitor
+  2. Disconnects all virtualization panels
+  3. Disconnects Prisma client
+  4. Destroys Discord client
+  5. Exits process after 100ms
+  
+  See: `src/class/extendClient.ts:74-101`
+</Accordion>
+
+<Accordion title="client.prepare()">
+  Internal method to load all modules.
+  
+  ```typescript
+  async prepare(): Promise<void>
+  ```
+  
+  **Process**:
+  1. Loads translations
+  2. Loads commands
+  3. Registers commands for all guilds
+  4. Loads events
+  5. Loads components
+  
+  See: `src/class/extendClient.ts:103-113`
+</Accordion>
+
+## VirtualizationManager API
+
+**Location**: `src/class/virtualization/VirtualizationManager.ts`
+
+### Panel Management
+
+<Accordion title="getPanelsByGuild(guildId)">
+  Retrieves all virtualization panels for a guild.
+  
+  ```typescript
+  async getPanelsByGuild(guildId: string): Promise<ManagerResult<PanelDBConfig[]>>
+  ```
+  
+  **Parameters**:
+  - `guildId` (string): Discord guild ID
+  
+  **Returns**: `ManagerResult` containing array of `PanelDBConfig`
+  
+  **Example**:
+  ```typescript
+  const result = await client.virtualization.getPanelsByGuild(guildId);
+  if (result.success) {
+    result.data.forEach(panel => {
+      console.log(`${panel.name} (${panel.type})`);
+    });
+  }
+  ```
+</Accordion>
+
+<Accordion title="addPanel(guildId, name, type, apiUrl, credentials, setAsDefault)">
+  Adds a new virtualization panel with validation.
+  
+  ```typescript
+  async addPanel(
+    guildId: string,
+    name: string,
+    type: string,
+    apiUrl: string,
+    credentials: PanelCredentials,
+    setAsDefault: boolean = false
+  ): Promise<ManagerResult<PanelDBConfig>>
+  ```
+  
+  **Parameters**:
+  - `guildId`: Discord guild ID
+  - `name`: Descriptive panel name (unique per guild)
+  - `type`: Provider type (e.g., 'proxmox')
+  - `apiUrl`: Base API URL
+  - `credentials`: Authentication credentials object
+  - `setAsDefault`: Mark as default panel for guild
+  
+  **Process**:
+  1. Validates provider type is supported
+  2. Tests connection with credentials
+  3. Encrypts credentials before storage
+  4. Updates other panels if setting as default
+  5. Connects to panel and caches connection
+  
+  **Example**:
+  ```typescript
+  const result = await client.virtualization.addPanel(
+    guildId,
+    "Production Proxmox",
+    "proxmox",
+    "https://proxmox.example.com:8006",
+    {
+      type: 'token',
+      data: {
+        token: 'PVEAPIToken=user@pam!tokenid=uuid'
+      }
+    },
+    true // set as default
+  );
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:113-182`
+</Accordion>
+
+<Accordion title="removePanel(panelId)">
+  Removes a virtualization panel.
+  
+  ```typescript
+  async removePanel(panelId: number): Promise<ManagerResult<boolean>>
+  ```
+  
+  **Parameters**:
+  - `panelId`: Panel database ID
+  
+  **Process**:
+  1. Disconnects from panel
+  2. Deletes from database (cascades to vm_monitors)
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:188-206`
+</Accordion>
+
+<Accordion title="getPanel(panelId)">
+  Retrieves a specific panel configuration.
+  
+  ```typescript
+  async getPanel(panelId: number): Promise<ManagerResult<PanelDBConfig>>
+  ```
+  
+  **Parameters**:
+  - `panelId`: Panel database ID
+  
+  **Returns**: Panel configuration with decrypted credentials
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:211-258`
+</Accordion>
+
+### VM Operations
+
+<Accordion title="listVMs(panelId)">
+  Lists all virtual machines from a panel.
+  
+  ```typescript
+  async listVMs(panelId: number): Promise<ManagerResult<VMStatus[]>>
+  ```
+  
+  **Parameters**:
+  - `panelId`: Panel database ID
+  
+  **Returns**: Array of VM status objects
+  
+  **Example**:
+  ```typescript
+  const result = await client.virtualization.listVMs(panelId);
+  if (result.success) {
+    result.data.forEach(vm => {
+      console.log(`${vm.name}: ${vm.status}`);
+    });
+  }
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:333-357`
+</Accordion>
+
+<Accordion title="getVM(panelId, vmId)">
+  Gets detailed status for a specific VM.
+  
+  ```typescript
+  async getVM(panelId: number, vmId: string): Promise<ManagerResult<VMStatus>>
+  ```
+  
+  **Parameters**:
+  - `panelId`: Panel database ID
+  - `vmId`: Virtual machine identifier
+  
+  **Returns**: VM status with metrics (CPU, memory, uptime, etc.)
+  
+  **VMStatus Interface**:
+  ```typescript
+  interface VMStatus {
+    id: string;
+    node: string;
+    name: string;
+    status: 'running' | 'stopped' | 'paused' | 'suspended' | 'unknown';
+    uptime?: number;         // seconds
+    cpu_usage?: number;      // percentage
+    memory_usage?: number;   // MB
+    network_traffic?: {
+      rx_bytes: number;
+      tx_bytes: number;
+    };
+    type?: 'kvm' | 'lxc' | 'other';
+  }
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:362-393`
+</Accordion>
+
+<Accordion title="executeVMAction(panelId, action, userId, guildId)">
+  Executes an action on a VM with permission checks and logging.
+  
+  ```typescript
+  async executeVMAction(
+    panelId: number,
+    action: VMAction,
+    userId: string,
+    guildId?: string
+  ): Promise<ManagerResult<VMActionResult>>
+  ```
+  
+  **Parameters**:
+  - `panelId`: Panel database ID
+  - `action`: Action object
+  - `userId`: Discord user ID performing the action
+  - `guildId`: Optional guild ID for permission context
+  
+  **VMAction Interface**:
+  ```typescript
+  interface VMAction {
+    type: 'start' | 'stop' | 'restart' | 'pause' | 'resume' | 'reset' | 'suspend';
+    vmId: string;
+    options?: Record<string, any>;
+  }
+  ```
+  
+  **Process**:
+  1. Checks user permissions via `checkVMPermission()`
+  2. Connects to panel
+  3. Executes action via provider
+  4. Logs result to `vm_action_logs` table
+  
+  **Example**:
+  ```typescript
+  const result = await client.virtualization.executeVMAction(
+    panelId,
+    { type: 'start', vmId: '100' },
+    interaction.user.id,
+    interaction.guildId
+  );
+  
+  if (result.success) {
+    await interaction.reply('VM started successfully!');
+  } else {
+    await interaction.reply(`Error: ${result.error}`);
+  }
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:398-479`
+</Accordion>
+
+### Permissions
+
+<Accordion title="checkVMPermission(userId, vmId, action, guildId)">
+  Checks if a user has permission to perform an action on a VM.
+  
+  ```typescript
+  async checkVMPermission(
+    userId: string,
+    vmId: string,
+    action: string,
+    guildId?: string
+  ): Promise<boolean>
+  ```
+  
+  **Parameters**:
+  - `userId`: Discord user ID
+  - `vmId`: Virtual machine identifier
+  - `action`: Action name (e.g., 'start', 'stop', 'console')
+  - `guildId`: Optional guild context
+  
+  **Returns**: `true` if user has permission, `false` otherwise
+  
+  **Permission Resolution**:
+  - Checks `vm_permissions` table for user-specific or role-based permissions
+  - Supports wildcard '*' permission for all actions
+  - Fail-safe: returns `false` on error
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:484-508`
+</Accordion>
+
+<Accordion title="logVMAction(data)">
+  Logs a VM action to the audit trail.
+  
+  ```typescript
+  async logVMAction(data: {
+    vmId: string,
+    userId: string,
+    action: string,
+    status: "success" | "pending" | "error",
+    error?: string,
+    details?: any
+  }): Promise<void>
+  ```
+  
+  **Parameters**:
+  - `vmId`: Virtual machine identifier
+  - `userId`: User who performed action
+  - `action`: Action type
+  - `status`: Result status
+  - `error`: Optional error message
+  - `details`: Optional additional details (JSON)
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:513-536`
+</Accordion>
+
+### System Info
+
+<Accordion title="getSystemInfo(panelId)">
+  Retrieves system information from a virtualization panel.
+  
+  ```typescript
+  async getSystemInfo(panelId: number): Promise<ManagerResult<any>>
+  ```
+  
+  **Returns**: Provider-specific system information (nodes, version, features)
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:541-565`
+</Accordion>
+
+<Accordion title="getStats(guildId)">
+  Gets aggregate statistics for all panels in a guild.
+  
+  ```typescript
+  async getStats(guildId: string): Promise<ManagerResult<{
+    totalPanels: number;
+    activePanels: number;
+    totalVMs: number;
+    runningVMs: number;
+    stoppedVMs: number;
+  }>>
+  ```
+  
+  **Example**:
+  ```typescript
+  const stats = await client.virtualization.getStats(guildId);
+  if (stats.success) {
+    console.log(`${stats.data.runningVMs}/${stats.data.totalVMs} VMs running`);
+  }
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:602-654`
+</Accordion>
+
+<Accordion title="getAvailableProviders()">
+  Returns list of supported provider types.
+  
+  ```typescript
+  getAvailableProviders(): string[]
+  ```
+  
+  **Returns**: Array of provider type strings (e.g., `['proxmox']`)
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:659-661`
+</Accordion>
+
+### Connection Management
+
+<Accordion title="connectToPanel(panelId)">
+  Connects to a panel and caches the connection.
+  
+  ```typescript
+  async connectToPanel(panelId: number): Promise<ManagerResult<IVirtualizationProvider>>
+  ```
+  
+  **Process**:
+  1. Checks if already connected and validates connection
+  2. Fetches panel config from database
+  3. Creates provider instance
+  4. Connects with credentials
+  5. Caches connection for reuse
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:263-328`
+</Accordion>
+
+<Accordion title="disconnectPanel(panelId)">
+  Disconnects from a specific panel.
+  
+  ```typescript
+  async disconnectPanel(panelId: number): Promise<void>
+  ```
+  
+  See: `src/class/virtualization/VirtualizationManager.ts:570-577`
+</Accordion>
+
+<Accordion title="disconnectAll()">
+  Disconnects from all cached panels.
+  
+  ```typescript
+  async disconnectAll(): Promise<void>
+  ```
+  
+  Called during shutdown. See: `src/class/virtualization/VirtualizationManager.ts:582-597`
+</Accordion>
+
+## VirtualizationMonitor API
+
+**Location**: `src/class/virtualization/VirtualizationMonitor.ts`
+
+### Methods
+
+<Accordion title="monitor.start()">
+  Starts the monitoring loop.
+  
+  ```typescript
+  async start(): Promise<void>
+  ```
+  
+  **Process**:
+  1. Loads persisted monitors from `vm_monitors` table
+  2. Starts 5-second interval update loop
+  
+  See: `src/class/virtualization/VirtualizationMonitor.ts:34-60`
+</Accordion>
+
+<Accordion title="monitor.stop()">
+  Stops the monitoring loop.
+  
+  ```typescript
+  stop(): void
+  ```
+  
+  See: `src/class/virtualization/VirtualizationMonitor.ts:65-70`
+</Accordion>
+
+<Accordion title="monitor.addMonitor(entry)">
+  Registers a message to monitor a VM.
+  
+  ```typescript
+  async addMonitor(entry: MonitorEntry): Promise<void>
+  ```
+  
+  **MonitorEntry Interface**:
+  ```typescript
+  interface MonitorEntry {
+    guildId: string;
+    channelId: string;
+    messageId: string;
+    panelId: number;
+    vmId: string;
+    lastUpdate: number;
+    userId: string;
+  }
+  ```
+  
+  **Example**:
+  ```typescript
+  const message = await interaction.reply({ embeds: [vmEmbed], fetchReply: true });
+  
+  await client.virtualization.monitor.addMonitor({
+    guildId: interaction.guildId,
+    channelId: interaction.channelId,
+    messageId: message.id,
+    panelId: panelId,
+    vmId: vmId,
+    userId: interaction.user.id,
+    lastUpdate: Date.now()
+  });
+  ```
+  
+  See: `src/class/virtualization/VirtualizationMonitor.ts:75-101`
+</Accordion>
+
+<Accordion title="monitor.removeMonitor(messageId)">
+  Stops monitoring a specific message.
+  
+  ```typescript
+  async removeMonitor(messageId: string): Promise<void>
+  ```
+  
+  See: `src/class/virtualization/VirtualizationMonitor.ts:106-116`
+</Accordion>
+
+## Tickets API
+
+**Location**: `src/class/tickets/tickets.ts`
+
+### Methods
+
+<Accordion title="ticket.setup(guildId)">
+  Sets up or updates the ticket creation message.
+  
+  ```typescript
+  async setup(guildId: string): Promise<void>
+  ```
+  
+  **Process**:
+  1. Creates embed with localized text
+  2. Fetches ticket channel from guild config
+  3. Sends or updates message with "Create Ticket" button
+  4. Saves message ID to database
+  
+  See: `src/class/tickets/tickets.ts:30-93`
+</Accordion>
+
+<Accordion title="ticket.newTicketCateg(guildId, name, description, categoryId)">
+  Creates a new ticket category.
+  
+  ```typescript
+  async newTicketCateg(
+    guildId: string,
+    name: string,
+    description: string,
+    categoryId?: string
+  ): Promise<boolean>
+  ```
+  
+  **Parameters**:
+  - `guildId`: Discord guild ID
+  - `name`: Category name
+  - `description`: Category description
+  - `categoryId`: Optional Discord category channel ID
+  
+  See: `src/class/tickets/tickets.ts:95-110`
+</Accordion>
+
+<Accordion title="ticket.newTicket(interaction, client, categ, ticketInfo)">
+  Creates a new ticket channel.
+  
+  ```typescript
+  async newTicket(
+    interaction: CommandInteraction | ModalSubmitInteraction,
+    client: ExtendedClient,
+    categ: number,
+    ticketInfo: { lang: string, desc: string }
+  ): Promise<string>
+  ```
+  
+  **Parameters**:
+  - `interaction`: Discord interaction
+  - `client`: ExtendedClient instance
+  - `categ`: Category ID from `tickets_categories`
+  - `ticketInfo`: Language and description from user
+  
+  **Process**:
+  1. Validates user doesn't have open ticket in same category
+  2. Creates permission overwrites (user + staff roles)
+  3. Creates channel in specified category
+  4. Saves to database
+  5. Sends ticket message with close button
+  
+  **Returns**: Localized success message with channel mention
+  
+  **Throws**: `TicketsErrors` on validation or creation failure
+  
+  See: `src/class/tickets/tickets.ts:133-264`
+</Accordion>
+
+<Accordion title="ticket.close(interaction, client, Opinion)">
+  Closes a ticket and generates transcript.
+  
+  ```typescript
+  async close(
+    interaction: CommandInteraction | ModalSubmitInteraction | ButtonInteraction,
+    client: ExtendedClient,
+    Opinion: boolean = true
+  ): Promise<void>
+  ```
+  
+  **Parameters**:
+  - `interaction`: Discord interaction
+  - `client`: ExtendedClient instance
+  - `Opinion`: Whether to skip opinion prompt (false = show opinion button)
+  
+  **Process**:
+  1. Validates ticket exists
+  2. Generates HTML transcript
+  3. Marks ticket as closed in database
+  4. Deletes channel
+  5. Sends transcript to user DM
+  6. Sends transcript to configured transcript channel
+  
+  See: `src/class/tickets/tickets.ts:310-393`
+</Accordion>
+
+<Accordion title="ticket.addUser(interaction, client, member)">
+  Adds a user to a ticket channel.
+  
+  ```typescript
+  async addUser(
+    interaction: CommandInteraction,
+    client: ExtendedClient,
+    member: GuildMember
+  ): Promise<void>
+  ```
+  
+  **Requires**: `ticket:adduser` permission
+  
+  See: `src/class/tickets/tickets.ts:395-445`
+</Accordion>
+
+<Accordion title="ticket.removeUser(interaction, client, member)">
+  Removes a user from a ticket channel.
+  
+  ```typescript
+  async removeUser(
+    interaction: CommandInteraction,
+    client: ExtendedClient,
+    member: GuildMember
+  ): Promise<void>
+  ```
+  
+  **Requires**: `ticket:remuser` permission
+  
+  See: `src/class/tickets/tickets.ts:447-491`
+</Accordion>
+
+## Loader APIs
+
+All loaders support these methods:
+
+### CommandsLoader
+
+<Accordion title="commandsLoader.load()">
+  Loads all command files from the commands directory.
+  
+  ```typescript
+  async load(): Promise<void>
+  ```
+  
+  See: `src/class/loaders/Commands.ts:107-176`
+</Accordion>
+
+<Accordion title="commandsLoader.RegisterCommands(guildId)">
+  Registers commands to a specific guild.
+  
+  ```typescript
+  async RegisterCommands(guildId: string): Promise<void>
+  ```
+  
+  See: `src/class/loaders/Commands.ts:68-82`
+</Accordion>
+
+<Accordion title="commandsLoader.reload()">
+  Clears cache and reloads all commands.
+  
+  ```typescript
+  async reload(): Promise<ApplicationCommandDataResolvable[]>
+  ```
+  
+  See: `src/class/loaders/Commands.ts:40-46`
+</Accordion>
+
+## Type Definitions
+
+### ManagerResult
+
+```typescript
+interface ManagerResult<T = any> {
+  success: boolean;
+  data?: T;
+  error?: string;
+  errorCode?: string;
+  provider?: string;
+}
+```
+
+All VirtualizationManager methods return this standardized result type.
+
+### PanelCredentials
+
+```typescript
+interface PanelCredentials {
+  type: 'token' | 'userpass' | 'certificate';
+  data: {
+    token?: string;
+    username?: string;
+    password?: string;
+    certificate?: string;
+    additionalParams?: Record<string, any>;
+  };
+}
+```
+
+### VMSpecs
+
+```typescript
+interface VMSpecs {
+  cpu: number;
+  memory: number;  // MB
+  storage: number; // GB
+  network?: {
+    interfaces: Array<{
+      name: string;
+      ip?: string;
+      mac?: string;
+    }>;
+  };
+}
+```
+
+## Error Handling
+
+### TicketsErrors
+
+```typescript
+class TicketsErrors extends Error {
+  msg: TranslationKey;
+  constructor(message: TranslationKey)
+}
+```
+
+**Common Error Codes**:
+- `ticketCategoryError`: Invalid or missing category
+- `ticketArleadyOpen`: User has open ticket in category
+- `ticketChannelError`: Failed to create channel
+- `ticketSaveError`: Database save failed
+- `TicketNotChannel`: Not in a ticket channel
+
+### VirtualizationError
+
+```typescript
+class VirtualizationError extends Error {
+  constructor(
+    message: string,
+    public code: VirtualizationErrorCode,
+    public originalError?: any,
+    public metadata?: Record<string, any>
+  )
+}
+```
+
+**Error Codes**:
+- `UNKNOWN_ERROR`
+- `CONNECTION_FAILED`
+- `AUTHENTICATION_FAILED`
+- `VALIDATION_FAILED`
+- `RESOURCE_NOT_FOUND`
+- `ACTION_FAILED`
+- `PERMISSION_DENIED`
+
+## Utility Functions
+
+### Translation
+
+**Location**: `src/utils/translate.ts`
+
+```typescript
+// Get translated string
+await _U(lang: langsKey, key: TranslationKey, params?: Record<string, any>): Promise<string>
+
+// Get guild language
+await getGuildLang(guildId: string, client: ExtendedClient): Promise<langsKey>
+```
+
+### Permissions
+
+**Location**: `src/utils/perms.ts`
+
+```typescript
+await HavePerms(
+  client: ExtendedClient,
+  guildId: string,
+  user: User,
+  permission: string
+): Promise<boolean>
+```
+
+### Crypto
+
+**Location**: `src/utils/crypto.ts`
+
+```typescript
+encrypt(text: string): string
+decrypt(encrypted: string): string
+```
+
+Used for encrypting panel credentials before database storage.

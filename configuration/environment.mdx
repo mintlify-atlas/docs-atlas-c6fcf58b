@@ -1,0 +1,249 @@
+---
+title: Environment Variables
+description: Configure BotTroner with environment variables for Discord, database, logging, and security
+---
+
+## Overview
+
+BotTroner uses environment variables to configure the bot's behavior, database connections, Discord integration, and security features. All environment variables should be defined in a `.env` file in the root directory of your project.
+
+## Quick Start
+
+Create a `.env` file based on the provided `.env.example`:
+
+```bash
+cp .env.example .env
+```
+
+Then edit the `.env` file with your actual values.
+
+## Environment Variables
+
+### Discord Configuration
+
+<ParamField path="DISCORD_TOKEN" type="string" required>
+  Your Discord bot token from the [Discord Developer Portal](https://discord.com/developers/applications).
+  
+  This token is used to authenticate your bot with Discord's API.
+  
+  ```bash
+  DISCORD_TOKEN=your_discord_bot_token_here
+  ```
+</ParamField>
+
+<Warning>
+  Never commit your actual bot token to version control. Keep your `.env` file in `.gitignore`.
+</Warning>
+
+### Database Configuration
+
+<ParamField path="DATABASE_HOST" type="string" required>
+  The hostname or IP address of your MySQL/MariaDB database server.
+  
+  ```bash
+  DATABASE_HOST=localhost
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_USER" type="string" required>
+  The username for your database connection.
+  
+  ```bash
+  DATABASE_USER=bottroner
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_PASSWORD" type="string" required>
+  The password for your database user.
+  
+  ```bash
+  DATABASE_PASSWORD=secure_password_here
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_NAME" type="string" required>
+  The name of the database to use for BotTroner.
+  
+  ```bash
+  DATABASE_NAME=bottroner_db
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_CONNECTION_LIMIT" type="number" default="5">
+  Maximum number of concurrent database connections in the connection pool.
+  
+  ```bash
+  DATABASE_CONNECTION_LIMIT=10
+  ```
+  
+  <Note>
+    If not set or invalid, defaults to 5 connections. Adjust based on your server's capacity and expected load.
+  </Note>
+</ParamField>
+
+<ParamField path="DATABASE_URL" type="string">
+  Alternative database connection string (for development with SQLite).
+  
+  ```bash
+  DATABASE_URL="file:./dev.db"
+  ```
+  
+  <Note>
+    This is typically used for local development. In production, use the individual DATABASE_* variables for MySQL/MariaDB.
+  </Note>
+</ParamField>
+
+### Application Configuration
+
+<ParamField path="NODE_ENV" type="string" default="development">
+  The environment mode for the application.
+  
+  ```bash
+  NODE_ENV=production
+  ```
+  
+  **Options:**
+  - `development` - Development mode with verbose logging
+  - `production` - Production mode with optimized settings
+  - `test` - Testing mode
+</ParamField>
+
+<ParamField path="LOG_LEVEL" type="string" default="info">
+  The logging level for the application using Pino logger.
+  
+  ```bash
+  LOG_LEVEL=debug
+  ```
+  
+  **Options:**
+  - `fatal` - Only fatal errors
+  - `error` - Errors and fatal
+  - `warn` - Warnings, errors, and fatal
+  - `info` - Informational messages (recommended for production)
+  - `debug` - Debug messages (recommended for development)
+  - `trace` - All messages including trace
+</ParamField>
+
+### Security Configuration
+
+<ParamField path="ENCRYPTION_KEY" type="string" required>
+  A 32-byte encryption key used for encrypting sensitive data like virtualization panel credentials.
+  
+  The key can be provided in two formats:
+  - **Hex string** (64 characters): `ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
+  - **Raw string** (32 characters): `ENCRYPTION_KEY=my32characterencryptionkey123`
+  
+  <Warning>
+    This key is critical for security. Generate a secure random key and keep it secret:
+    ```bash
+    # Generate a 32-byte hex key
+    openssl rand -hex 32
+    ```
+  </Warning>
+  
+  <Note>
+    The encryption key is used to encrypt virtualization panel credentials stored in the database using AES-256-GCM encryption.
+  </Note>
+</ParamField>
+
+## Example Configuration
+
+<CodeGroup>
+```bash Development
+# Discord Bot Configuration
+DISCORD_TOKEN=MTIzNDU2Nzg5MDEyMzQ1Njc4OQ.GxYzAb.1234567890abcdefghijklmnopqrstuvwxyz
+
+# Database Configuration (SQLite for development)
+DATABASE_URL="file:./dev.db"
+
+# Application Configuration
+NODE_ENV=development
+LOG_LEVEL=debug
+
+# Security Configuration
+ENCRYPTION_KEY=dev_key_32_characters_long_ok
+```
+
+```bash Production
+# Discord Bot Configuration
+DISCORD_TOKEN=your_production_bot_token_here
+
+# Database Configuration (MariaDB/MySQL)
+DATABASE_HOST=db.example.com
+DATABASE_USER=bottroner_prod
+DATABASE_PASSWORD=very_secure_password_here
+DATABASE_NAME=bottroner_production
+DATABASE_CONNECTION_LIMIT=20
+
+# Application Configuration
+NODE_ENV=production
+LOG_LEVEL=info
+
+# Security Configuration
+ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+</CodeGroup>
+
+## Validation
+
+BotTroner validates critical environment variables on startup:
+
+<Steps>
+  <Step title="Discord Token">
+    Validates that `DISCORD_TOKEN` or `botToken` is set and attempts to authenticate with Discord.
+  </Step>
+  
+  <Step title="Database Connection">
+    Tests the database connection using the provided credentials before starting the bot.
+  </Step>
+  
+  <Step title="Encryption Key">
+    Validates that `ENCRYPTION_KEY` is exactly 32 bytes (or 64 hex characters) when encryption functions are first used.
+  </Step>
+</Steps>
+
+## Security Best Practices
+
+<Warning>
+  **Never commit sensitive environment variables to version control!**
+  
+  Always keep your `.env` file in `.gitignore` and use `.env.example` as a template.
+</Warning>
+
+<Note>
+  For production deployments, consider using:
+  - Environment variable management services (AWS Secrets Manager, Azure Key Vault)
+  - Docker secrets
+  - Kubernetes secrets
+  - Encrypted environment variable files
+</Note>
+
+## Troubleshooting
+
+### Bot Won't Start
+
+If the bot fails to start, check:
+
+1. **Discord Token** - Ensure your token is valid and hasn't been regenerated in the Discord Developer Portal
+2. **Database Connection** - Verify all database credentials are correct
+3. **Encryption Key** - Confirm the key is exactly 32 bytes or 64 hex characters
+
+### Connection Issues
+
+If you experience database connection issues:
+
+1. Verify your database server is running and accessible
+2. Check firewall rules allow connections to the database port (default: 3306 for MySQL/MariaDB)
+3. Increase `DATABASE_CONNECTION_LIMIT` if you see connection pool errors
+4. Review logs with `LOG_LEVEL=debug` for detailed connection information
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Database Setup" icon="database" href="/configuration/database">
+    Configure your MySQL/MariaDB database and run migrations
+  </Card>
+  <Card title="Discord Setup" icon="discord" href="/configuration/discord">
+    Set up your Discord application and configure bot permissions
+  </Card>
+</CardGroup>

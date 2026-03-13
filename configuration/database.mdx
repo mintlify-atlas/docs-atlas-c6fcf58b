@@ -1,0 +1,416 @@
+---
+title: Database Configuration
+description: Set up and configure MySQL/MariaDB database for BotTroner with Prisma ORM
+---
+
+## Overview
+
+BotTroner uses [Prisma](https://www.prisma.io/) as its ORM (Object-Relational Mapping) tool to interact with a MySQL/MariaDB database. The database stores guild configurations, tickets, VM permissions, and virtualization panel credentials.
+
+## Database Requirements
+
+<Note>
+  BotTroner requires MySQL 5.7+ or MariaDB 10.3+ for production use.
+</Note>
+
+### Supported Databases
+
+- **MySQL** 5.7 or higher
+- **MariaDB** 10.3 or higher
+- **SQLite** (development only, via `DATABASE_URL`)
+
+## Initial Setup
+
+<Steps>
+  <Step title="Create Database">
+    Create a new database for BotTroner:
+    
+    ```sql
+    CREATE DATABASE bottroner_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    ```
+  </Step>
+  
+  <Step title="Create Database User">
+    Create a dedicated user with appropriate permissions:
+    
+    ```sql
+    CREATE USER 'bottroner'@'localhost' IDENTIFIED BY 'secure_password_here';
+    GRANT ALL PRIVILEGES ON bottroner_db.* TO 'bottroner'@'localhost';
+    FLUSH PRIVILEGES;
+    ```
+  </Step>
+  
+  <Step title="Configure Environment">
+    Set the database connection variables in your `.env` file:
+    
+    ```bash
+    DATABASE_HOST=localhost
+    DATABASE_USER=bottroner
+    DATABASE_PASSWORD=secure_password_here
+    DATABASE_NAME=bottroner_db
+    DATABASE_CONNECTION_LIMIT=10
+    ```
+  </Step>
+  
+  <Step title="Run Migrations">
+    Push the Prisma schema to your database:
+    
+    ```bash
+    bun run update:db
+    # or
+    npx prisma db push
+    ```
+  </Step>
+</Steps>
+
+## Database Schema
+
+BotTroner uses the following database models:
+
+### Core Models
+
+#### guilds
+
+Stores Discord guild (server) configurations.
+
+```prisma
+model guilds {
+  id                    String   @id @db.VarChar(25)
+  lang                  String?  @default("es-es") @db.VarChar(10)
+  TicketChannel         String?  @db.VarChar(30)
+  TicketTranscripts     String?  @db.VarChar(30)
+  TicketMsg             String?  @db.VarChar(30)
+  TicketOpinions        String?  @db.VarChar(30)
+  proxmoxLogs           String?  @db.VarChar(30)
+  image                 String?  @db.VarChar(250)
+}
+```
+
+<ParamField path="id" type="string" required>
+  Discord guild ID (primary key)
+</ParamField>
+<ParamField path="lang" type="string" default="es-es">
+  Language code for localization (e.g., "en-us", "es-es")
+</ParamField>
+<ParamField path="TicketChannel" type="string">
+  Channel ID where ticket creation messages are posted
+</ParamField>
+<ParamField path="TicketTranscripts" type="string">
+  Channel ID where ticket transcripts are sent
+</ParamField>
+<ParamField path="proxmoxLogs" type="string">
+  Channel ID for Proxmox/virtualization action logs
+</ParamField>
+
+### Permission Models
+
+#### perfils (Profiles)
+
+Role-based permission profiles for guild members.
+
+```prisma
+model perfils {
+  id              Int    @id @default(autoincrement())
+  name            String @db.VarChar(30)
+  guildId         String @db.VarChar(30)
+  roleId          String @db.VarChar(30)
+}
+```
+
+#### permisos (Permissions)
+
+Defines available permissions that can be assigned to profiles.
+
+```prisma
+model permisos {
+  id              Int     @id @default(autoincrement())
+  name            String  @db.VarChar(50)
+  Descripcion     String? @db.VarChar(255)
+}
+```
+
+### Virtualization Models
+
+#### virtualization_panels
+
+Stores configuration for virtualization platforms (Proxmox, VMware, Hyper-V, etc.).
+
+```prisma
+model virtualization_panels {
+  id          Int      @id @default(autoincrement())
+  guildId     String   @db.VarChar(30)
+  name        String   @db.VarChar(50)
+  type        String   @db.VarChar(20)  // 'proxmox', 'vmware', 'hyper-v'
+  apiUrl      String   @db.VarChar(255)
+  credentials Json     // Encrypted credentials
+  config      Json?    // Platform-specific config
+  active      Boolean  @default(true)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+```
+
+<ParamField path="type" type="string">
+  Type of virtualization platform: `proxmox`, `vmware`, `hyper-v`, etc.
+</ParamField>
+<ParamField path="credentials" type="Json">
+  Encrypted credentials stored as JSON (encrypted using AES-256-GCM)
+</ParamField>
+<ParamField path="config" type="Json">
+  Platform-specific configuration options
+</ParamField>
+<ParamField path="isDefault" type="boolean">
+  Whether this is the default panel for the guild
+</ParamField>
+
+<Warning>
+  Credentials are automatically encrypted using the `ENCRYPTION_KEY` before being stored in the database.
+</Warning>
+
+#### vm_permissions
+
+Granular permissions for specific virtual machines.
+
+```prisma
+model vm_permissions {
+  id          Int       @id @default(autoincrement())
+  vmId        String    @db.VarChar(50)
+  userId      String?   @db.VarChar(25)  // Specific user
+  roleId      String?   @db.VarChar(25)  // Or Discord role
+  permissions Json      // Array: ['start', 'stop', 'restart', 'console', 'stats']
+  grantedBy   String    @db.VarChar(25)
+  grantedAt   DateTime  @default(now())
+  expiresAt   DateTime? // Optional: temporary permissions
+}
+```
+
+<Note>
+  Permissions can be granted to individual users or entire Discord roles. The `permissions` field stores an array of allowed actions.
+</Note>
+
+#### vm_action_logs
+
+Audit log of all VM actions performed through the bot.
+
+```prisma
+model vm_action_logs {
+  id         Int      @id @default(autoincrement())
+  vmId       String   @db.VarChar(50)
+  userId     String   @db.VarChar(25)
+  action     String   @db.VarChar(50)  // start, stop, restart, etc.
+  status     String   @db.VarChar(20)  // success, error, pending
+  details    Json?
+  error      String?  @db.Text
+  executedAt DateTime @default(now())
+}
+```
+
+#### vm_monitors
+
+Tracks active VM monitoring messages in Discord channels.
+
+```prisma
+model vm_monitors {
+  id        Int      @id @default(autoincrement())
+  guildId   String   @db.VarChar(50)
+  channelId String   @db.VarChar(50)
+  messageId String   @unique @db.VarChar(50)
+  panelId   Int
+  vmId      String   @db.VarChar(50)
+  userId    String   @db.VarChar(50)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+```
+
+### Ticket System Models
+
+#### tickets
+
+Stores support tickets created by users.
+
+```prisma
+model tickets {
+  id         Int      @id @default(autoincrement())
+  guildId    String   @db.VarChar(25)
+  channelId  String   @db.VarChar(25)
+  usrId      String   @db.VarChar(25)
+  category   Int
+  transcript String?  @db.Text
+  closed     Boolean  @default(false)
+  CreatedAt  DateTime @default(now())
+}
+```
+
+#### tickets_categories
+
+Defines available ticket categories per guild.
+
+```prisma
+model tickets_categories {
+  id          Int    @id @default(autoincrement())
+  guildId     String @db.VarChar(25)
+  name        String @db.VarChar(30)
+  description String @db.VarChar(100)
+  CategId     String? @db.VarChar(25)  // Discord category channel ID
+}
+```
+
+### Additional Models
+
+#### mail
+
+Email configuration for sending notifications.
+
+```prisma
+model mail {
+  guildId   String  @id @db.VarChar(30)
+  host      String? @db.VarChar(30)
+  port      Int     @default(465)
+  secure    Int     @default(1)
+  loginType String  @db.VarChar(50)
+  loginUser String  @db.VarChar(255)
+  loginPass String  @db.VarChar(255)
+}
+```
+
+#### traducciones (Translations)
+
+Stores localized strings for multi-language support.
+
+```prisma
+model traducciones {
+  id    Int    @id @default(autoincrement())
+  lang  String @db.VarChar(5)
+  key   String @db.VarChar(255)
+  value String @db.LongText
+}
+```
+
+## Prisma Configuration
+
+BotTroner uses a custom Prisma adapter for MariaDB with connection pooling:
+
+```typescript
+// src/class/prismaClient.ts
+const adapter = new PrismaMariaDb({
+    host: process.env.DATABASE_HOST,
+    user: process.env.DATABASE_USER,
+    password: process.env.DATABASE_PASSWORD,
+    database: process.env.DATABASE_NAME,
+    connectionLimit: Number(process.env.DATABASE_CONNECTION_LIMIT) || 5
+})
+
+export const prisma = new PrismaClient({ adapter })
+```
+
+### Connection Pooling
+
+<ParamField path="connectionLimit" type="number" default="5">
+  The maximum number of simultaneous database connections. Adjust based on:
+  - Server capacity
+  - Expected concurrent users
+  - Database server limits
+  
+  **Recommended values:**
+  - Small servers (< 10 guilds): 5-10
+  - Medium servers (10-100 guilds): 10-20
+  - Large servers (> 100 guilds): 20-50
+</ParamField>
+
+## Database Maintenance
+
+### Backup
+
+Regularly backup your database:
+
+```bash
+# Full database backup
+mysqldump -u bottroner -p bottroner_db > backup_$(date +%Y%m%d).sql
+
+# Backup with compression
+mysqldump -u bottroner -p bottroner_db | gzip > backup_$(date +%Y%m%d).sql.gz
+```
+
+### Restore
+
+Restore from a backup:
+
+```bash
+# Restore uncompressed backup
+mysql -u bottroner -p bottroner_db < backup_20260313.sql
+
+# Restore compressed backup
+gunzip < backup_20260313.sql.gz | mysql -u bottroner -p bottroner_db
+```
+
+### Schema Updates
+
+When updating BotTroner, apply schema changes:
+
+```bash
+# Pull latest code
+git pull
+
+# Update database schema
+bun run update:db
+
+# Or with npm
+npm run update:db
+```
+
+<Warning>
+  Always backup your database before applying schema updates!
+</Warning>
+
+## Troubleshooting
+
+### Connection Errors
+
+If you encounter connection errors:
+
+1. Verify database credentials in `.env`
+2. Check database server is running: `systemctl status mariadb`
+3. Test connection manually:
+   ```bash
+   mysql -h localhost -u bottroner -p bottroner_db
+   ```
+4. Check firewall rules allow connections to port 3306
+
+### Performance Issues
+
+<Note>
+  If you experience slow queries or connection timeouts:
+  
+  - Increase `DATABASE_CONNECTION_LIMIT`
+  - Add indexes to frequently queried columns
+  - Monitor slow query log
+  - Consider upgrading database server resources
+</Note>
+
+### Schema Mismatches
+
+If Prisma reports schema mismatches:
+
+```bash
+# Regenerate Prisma client
+npx prisma generate
+
+# Push schema changes
+npx prisma db push
+
+# Or reset database (CAUTION: deletes all data)
+npx prisma db push --force-reset
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="gear" href="/configuration/environment">
+    Configure environment variables for database connection
+  </Card>
+  <Card title="Discord Setup" icon="discord" href="/configuration/discord">
+    Set up Discord bot integration
+  </Card>
+</CardGroup>

@@ -1,0 +1,341 @@
+---
+title: "Ticket System"
+description: "Complete guide to using BotTroner's ticket system for user support, including creating tickets, managing categories, and closing tickets with feedback."
+---
+
+## Overview
+
+BotTroner provides a comprehensive ticket management system that allows your Discord community to request support through organized, categorized channels. The system includes multi-language support, transcript generation, and user feedback collection.
+
+## Initial Setup
+
+<Warning>
+Before users can create tickets, an administrator must set up the ticket system using the configuration commands.
+</Warning>
+
+### Creating the Ticket Panel
+
+<Steps>
+  <Step title="Choose a channel">
+    Decide which channel will display the ticket creation panel.
+  </Step>
+  
+  <Step title="Run the setup command">
+    Execute `/tickets setup channel:[#channel]`
+    
+    If you don't specify a channel, it uses the current channel.
+  </Step>
+  
+  <Step title="Panel message created">
+    The bot posts a message with a "Create Ticket" button. Users can click this button to start the ticket creation process.
+    
+    The message ID is stored in the `guilds` table under `TicketMsg`.
+  </Step>
+</Steps>
+
+### Configuring Transcript Channel
+
+Set where ticket transcripts are saved:
+
+```
+/tickets config transcript channel:[#channel]
+```
+
+When tickets close, a full transcript is automatically sent to this channel and stored in the `tickets` table.
+
+### Configuring Opinions Channel
+
+Set where user feedback is collected:
+
+```
+/tickets config opinions channel:[#channel]
+```
+
+User opinions submitted after closing tickets are posted here.
+
+## Managing Ticket Categories
+
+### Creating Categories
+
+Categories help organize tickets by support type:
+
+<Steps>
+  <Step title="Create a new category">
+    Run `/tickets category new name:[name] description:[desc] categdiscid:[category-id]`
+    
+    Parameters:
+    - **name**: Category name (e.g., "Technical Support", "Billing", "General Questions")
+    - **description**: Brief description shown to users
+    - **categdiscid**: Discord category ID where ticket channels will be created (optional)
+  </Step>
+  
+  <Step title="Category stored">
+    The category is saved in the `tickets_categories` table with a unique ID.
+  </Step>
+</Steps>
+
+### Modifying Categories
+
+Update existing category settings:
+
+```
+/tickets category set categid:[id] name:[new-name] description:[new-desc] categdiscid:[new-category]
+```
+
+All parameters except `categid` are optional - only specify what you want to change.
+
+## Creating Tickets
+
+Users have two methods to create tickets:
+
+### Method 1: Using the Button Panel
+
+<Steps>
+  <Step title="Click the ticket button">
+    Find the ticket creation message and click the button.
+    
+    The button has the custom ID `ticket-new`.
+  </Step>
+  
+  <Step title="Select a category">
+    A dropdown menu appears with all available ticket categories. Choose the one that best matches your issue.
+    
+    Categories are fetched from the `tickets_categories` table for your guild.
+  </Step>
+  
+  <Step title="Fill out the modal">
+    A form appears requesting:
+    - **Language**: Your preferred support language (format: `es-es`, `en-us`, etc.)
+    - **Description**: Detailed explanation of your issue (minimum 20 characters)
+  </Step>
+  
+  <Step title="Submit and wait">
+    After submitting, a private ticket channel is created just for you. You'll receive a confirmation message with the channel link.
+  </Step>
+</Steps>
+
+<Note>
+The language field must include a hyphen (e.g., `en-us`, `es-es`, `pt-br`). If not, you'll receive an error message.
+</Note>
+
+### Method 2: Using the Command
+
+Create a ticket directly via command:
+
+```
+/tickets new category:[category-id] lang:[language] descripcio:[description]
+```
+
+This bypasses the button/modal flow and creates the ticket immediately.
+
+## Ticket Channel Structure
+
+When a ticket is created:
+
+1. **Channel created**: A new text channel is generated in the specified Discord category
+2. **Database entry**: A record is added to the `tickets` table with:
+   - Guild ID
+   - Channel ID
+   - User ID (ticket creator)
+   - Category ID
+   - Creation timestamp
+   - Closed status (initially `false`)
+
+3. **Permissions set**: The channel is visible only to:
+   - The ticket creator
+   - Staff members with appropriate roles
+   - Server administrators
+
+## Managing Users in Tickets
+
+### Adding Users
+
+Allow additional users to view and participate in a ticket:
+
+<Steps>
+  <Step title="Run the add command">
+    Inside the ticket channel, execute:
+    ```
+    /tickets user add user:[@user or @role]
+    ```
+  </Step>
+  
+  <Step title="Permissions granted">
+    The specified user or role gains access to the ticket channel.
+  </Step>
+</Steps>
+
+### Removing Users
+
+Revoke access from a user or role:
+
+```
+/tickets user remove user:[@user or @role]
+```
+
+The user/role immediately loses access to the ticket channel.
+
+## Closing Tickets
+
+### Close Command
+
+Staff can close tickets using:
+
+```
+/tickets close
+```
+
+This must be run inside a ticket channel.
+
+### Close with Opinion Collection
+
+The system supports collecting user feedback before final closure:
+
+<Steps>
+  <Step title="Initiate close">
+    A staff member triggers the close process (exact flow depends on your bot's implementation).
+    
+    This calls the `ticket-borrar` button or similar mechanism.
+  </Step>
+  
+  <Step title="Opinion modal appears">
+    The ticket creator receives a modal asking for feedback about their support experience.
+    
+    The modal has custom ID `ticket-suggest-modal` with a text input for the opinion.
+  </Step>
+  
+  <Step title="Feedback submitted">
+    When submitted:
+    - An embed is created with the user's feedback
+    - The embed is posted to the opinions channel (configured earlier)
+    - The ticket is marked as closed in the database
+    - The ticket channel is archived or deleted
+  </Step>
+</Steps>
+
+<Note>
+Opinions include the user's username, avatar, and timestamp for tracking feedback over time.
+</Note>
+
+## Transcripts
+
+When a ticket closes:
+
+1. **Full message history captured**: All messages in the ticket are collected
+2. **Transcript generated**: The conversation is formatted and saved
+3. **Stored in database**: The transcript is saved in the `tickets` table under the `transcript` field
+4. **Posted to channel**: The transcript is sent to the configured transcripts channel
+
+Transcripts preserve:
+- Message content
+- Sender information
+- Timestamps
+- Attachments (as links)
+- Embeds
+
+## Database Schema
+
+### Tickets Table
+
+```prisma
+model tickets {
+  id                 Int                @id @default(autoincrement())
+  guildId            String             @db.VarChar(25)
+  channelId          String             @db.VarChar(25)
+  usrId              String             @db.VarChar(25)
+  category           Int
+  transcript         String?            @db.Text
+  closed             Boolean            @default(false)
+  CreatedAt          DateTime           @default(now())
+  tickets_categories tickets_categories @relation(fields: [category], references: [id])
+}
+```
+
+### Tickets Categories Table
+
+```prisma
+model tickets_categories {
+  id          Int       @id @default(autoincrement())
+  guildId     String    @db.VarChar(25)
+  name        String    @db.VarChar(30)
+  description String    @db.VarChar(100)
+  CategId     String?   @db.VarChar(25)
+  tickets     tickets[]
+}
+```
+
+## Workflow Summary
+
+<Steps>
+  <Step title="User clicks Create Ticket">
+    The `ticket-new` button component is triggered.
+  </Step>
+  
+  <Step title="Category selection">
+    The `categ-ticket` select menu displays available categories.
+  </Step>
+  
+  <Step title="Modal form">
+    The `ticket-modal` collects language and description.
+  </Step>
+  
+  <Step title="Ticket created">
+    A new channel is created and database entry added.
+  </Step>
+  
+  <Step title="Support provided">
+    Staff and user communicate in the ticket channel.
+  </Step>
+  
+  <Step title="Close initiated">
+    Staff runs `/tickets close` or clicks the close button.
+  </Step>
+  
+  <Step title="Opinion collected">
+    The `ticket-suggest-modal` asks for user feedback.
+  </Step>
+  
+  <Step title="Ticket archived">
+    Transcript generated, opinion posted, ticket marked closed.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<Accordion title="Ticket creation fails">
+Check:
+1. The Discord category ID exists and the bot has permissions
+2. The guild has at least one ticket category configured
+3. The user provided a valid language code (with hyphen)
+4. The bot has permissions to create channels
+</Accordion>
+
+<Accordion title="Can't close ticket">
+Verify:
+1. You're running the command in a valid ticket channel
+2. The ticket exists in the database (not already closed)
+3. The bot has permission to manage the channel
+4. Transcript and opinion channels are configured
+</Accordion>
+
+<Accordion title="Transcripts not sending">
+- Ensure the transcript channel is set via `/tickets config transcript`
+- Verify the bot has send message permissions in that channel
+- Check that the channel ID in the database is still valid
+</Accordion>
+
+<Accordion title="Categories not showing">
+- Confirm categories are created for your guild ID
+- Categories must have both name and description set
+- The `tickets_categories` table must have entries for your guild
+</Accordion>
+
+## Best Practices
+
+1. **Create clear categories**: Use descriptive names like "Technical Support", "Billing Questions", "Feature Requests"
+2. **Set up dedicated Discord categories**: Organize tickets by type using Discord's category channels
+3. **Review opinions regularly**: Check the opinions channel for feedback trends
+4. **Archive transcripts**: Periodically export transcripts for long-term storage
+5. **Train staff on commands**: Ensure support team knows how to add/remove users and close tickets
+6. **Use role permissions**: Limit who can access certain ticket categories using Discord role permissions
+7. **Monitor response times**: Track ticket creation timestamps to measure support efficiency

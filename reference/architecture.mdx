@@ -1,0 +1,558 @@
+---
+title: Architecture
+description: Modular architecture and design patterns in BotTroner
+---
+
+BotTroner follows a modular, loader-based architecture that separates concerns and enables dynamic hot-reloading of components.
+
+## Architecture Overview
+
+The bot is structured around these core concepts:
+
+- **ExtendedClient**: Custom Discord.js client with integrated subsystems
+- **Loaders**: Dynamic module loaders for commands, events, and components
+- **Managers**: Domain-specific managers for virtualization and tickets
+- **Providers**: Plugin-based virtualization backend support
+
+```
+┌─────────────────────────────────────────┐
+│         ExtendedClient                  │
+│  ┌───────────────────────────────────┐  │
+│  │  CommandsLoader                   │  │
+│  │  EventsLoader                     │  │
+│  │  ComponentsLoader                 │  │
+│  ├───────────────────────────────────┤  │
+│  │  VirtualizationManager            │  │
+│  │    ├─ ProxmoxProvider             │  │
+│  │    ├─ VirtualizationMonitor       │  │
+│  │    └─ Provider Cache              │  │
+│  ├───────────────────────────────────┤  │
+│  │  Tickets System                   │  │
+│  │    └─ Transcripter                │  │
+│  ├───────────────────────────────────┤  │
+│  │  Prisma Client                    │  │
+│  └───────────────────────────────────┘  │
+└─────────────────────────────────────────┘
+```
+
+## ExtendedClient
+
+The core client class extends Discord.js Client with custom functionality.
+
+**Location**: `src/class/extendClient.ts`
+
+<Accordion title="Client Structure">
+```typescript
+export class ExtendedClient extends Client {
+    logger = logger.child({ module: "ExtendedClient" });
+    #prisma: typeof prisma;
+
+    private commandsLoader: CommandsLoader;
+    private eventsLoader: EventsLoader;
+    private componentsLoader: ComponentsLoader;
+    private virtualizationManager: VirtualizationManager;
+    private ticketSystem: Tickets;
+    private pendingAnnouncements: Map<string, Announcement>;
+
+    constructor() {
+        super({
+            intents: [
+                GatewayIntentBits.Guilds,
+                GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.MessageContent,
+                GatewayIntentBits.GuildMembers,
+                GatewayIntentBits.GuildVoiceStates,
+                GatewayIntentBits.GuildPresences,
+                GatewayIntentBits.GuildInvites,
+                GatewayIntentBits.GuildIntegrations,
+                GatewayIntentBits.GuildModeration,
+                GatewayIntentBits.DirectMessages,
+            ]
+        });
+    }
+}
+```
+</Accordion>
+
+### Key Properties
+
+<ResponseField name="prisma" type="PrismaClient">
+  Database client accessible via `client.prisma`
+</ResponseField>
+
+<ResponseField name="commands" type="Map<string, CommandBuilder>">
+  Loaded commands accessible via `client.commands`
+</ResponseField>
+
+<ResponseField name="components" type="Map<string, any>">
+  All loaded components (buttons, modals, select menus)
+</ResponseField>
+
+<ResponseField name="virtualization" type="VirtualizationManager">
+  VM management interface via `client.virtualization`
+</ResponseField>
+
+<ResponseField name="ticket" type="Tickets">
+  Ticket system interface via `client.ticket`
+</ResponseField>
+
+### Lifecycle Methods
+
+<Card title="start()" icon="play">
+  Initializes the bot, logs in to Discord, starts the virtualization monitor, and calls `prepare()`
+</Card>
+
+<Card title="prepare()" icon="gears">
+  Loads translations, commands, events, and components. Registers commands for all guilds.
+</Card>
+
+<Card title="shutdown()" icon="power-off">
+  Graceful shutdown: disconnects virtualization panels, closes database connections, and exits cleanly.
+</Card>
+
+## Loader System
+
+All loaders extend the `BaseLoader` abstract class and implement a singleton pattern.
+
+**Base Location**: `src/class/loaders/base.ts`
+
+### BaseLoader
+
+<Accordion title="BaseLoader Abstract Class">
+```typescript
+export abstract class BaseLoader {
+    public logger: Logger;
+    #cache: Map<string, string> = new Map();
+    protected static singleTone: any;
+
+    constructor(loaderName: string = "BaseLoader") {
+        this.logger = logger.child({module: loaderName});
+    }
+
+    protected clearCache() {
+        this.#cache.forEach((file, name) => {
+            delete require.cache[require.resolve(file)];
+        });
+    }
+
+    public abstract get info(): any;
+    public abstract load(): Promise<void>;
+    public abstract reload(): Promise<any>;
+}
+```
+</Accordion>
+
+### CommandsLoader
+
+**Location**: `src/class/loaders/Commands.ts`
+
+Dynamically loads and registers slash commands.
+
+<Accordion title="Key Methods">
+```typescript
+class CommandsLoader extends BaseLoader {
+    async load(): Promise<void>
+    async RegisterCommands(guildId: string): Promise<void>
+    async refreshGuildCommands(guildId: string): Promise<void>
+    async reload(): Promise<ApplicationCommandDataResolvable[]>
+}
+```
+</Accordion>
+
+**Features**:
+- Validates command structure (name, description, runner)
+- Per-guild command filtering via `guilds_commandos` table
+- Supports hot-reload without restart
+- Automatic command registration to Discord API
+
+**Command File Structure**:
+```typescript
+import { CommandBuilder } from "@class/builders/CommandBuilder";
+
+export default new CommandBuilder()
+    .setName("example")
+    .setDescription("Example command")
+    .setEnabled(true)
+    .setRunner(async (interaction, client) => {
+        // Command logic
+    });
+```
+
+### EventsLoader
+
+**Location**: `src/class/loaders/events.ts`
+
+Loads Discord.js event handlers.
+
+<Accordion title="Key Methods">
+```typescript
+class EventsLoader extends BaseLoader {
+    async load(): Promise<void>
+    async reload(): Promise<Map<string, any>>
+}
+```
+</Accordion>
+
+**Features**:
+- Supports both `once` and `on` event types
+- Auto-passes client instance to event handlers
+- Can enable/disable events via `active` flag
+
+**Event File Structure**:
+```typescript
+export const name = "interactionCreate";
+export const once = false;
+export const active = true;
+
+export async function run(interaction, client) {
+    // Event handler logic
+}
+```
+
+### ComponentsLoader
+
+**Location**: `src/class/loaders/components.ts`
+
+Loads Discord interaction components (buttons, select menus, modals).
+
+<Accordion title="Key Methods">
+```typescript
+class ComponentsLoader extends BaseLoader {
+    async load(): Promise<void>
+    get buttons(): Map<string, any>
+    get selectMenus(): Map<string, any>
+    get modals(): Map<string, any>
+}
+```
+</Accordion>
+
+**Component Types**:
+- `button`: Button interactions
+- `selectmenu`: Select menu interactions
+- `modals`: Modal submit interactions
+
+**Component File Structure**:
+```typescript
+export const data = {
+    name: "component-id",
+    type: "button" // or "selectmenu" or "modals"
+};
+
+export async function run(interaction, client) {
+    // Component interaction logic
+}
+```
+
+## Virtualization System
+
+A provider-based architecture for managing multiple virtualization platforms.
+
+### VirtualizationManager
+
+**Location**: `src/class/virtualization/VirtualizationManager.ts`
+
+Central orchestrator for all virtualization operations.
+
+<Accordion title="Core Architecture">
+```typescript
+class VirtualizationManager {
+    private providers: Map<string, IVirtualizationProvider>;
+    private panelProviders: Map<number, IVirtualizationProvider>;
+    public monitor: VirtualizationMonitor | null;
+
+    constructor(private prisma: PrismaClient) {
+        this.initializeProviders();
+    }
+
+    private initializeProviders(): void {
+        this.providers.set('proxmox', new ProxmoxProvider());
+        // Future: VMware, Hyper-V, OpenStack, etc.
+    }
+}
+```
+</Accordion>
+
+**Key Features**:
+- Multi-provider support (currently Proxmox, extensible)
+- Connection pooling and caching per panel
+- Encrypted credential storage
+- Action logging and audit trail
+- Permission-based access control
+
+**Public Methods**:
+
+<Card title="getPanelsByGuild(guildId)" icon="server">
+  Returns all virtualization panels for a guild
+</Card>
+
+<Card title="addPanel(guildId, name, type, apiUrl, credentials)" icon="plus">
+  Registers a new virtualization panel with validation
+</Card>
+
+<Card title="listVMs(panelId)" icon="list">
+  Lists all VMs from a specific panel
+</Card>
+
+<Card title="getVM(panelId, vmId)" icon="info">
+  Retrieves detailed status for a single VM
+</Card>
+
+<Card title="executeVMAction(panelId, action, userId)" icon="play">
+  Executes actions (start, stop, restart, etc.) with permission checks
+</Card>
+
+<Card title="checkVMPermission(userId, vmId, action)" icon="shield">
+  Validates user permissions for VM operations
+</Card>
+
+### Provider Pattern
+
+**Interface**: `src/class/virtualization/interfaces/IVirtualizationProvider.ts`  
+**Base Class**: `src/class/virtualization/providers/BaseProvider.ts`
+
+All providers implement the `IVirtualizationProvider` interface:
+
+<Accordion title="Provider Interface">
+```typescript
+export interface IVirtualizationProvider {
+    readonly name: string;
+    readonly type: string;
+    readonly version?: string;
+
+    // Connection
+    connect(apiUrl: string, credentials: PanelCredentials, config?: PanelConfig): Promise<boolean>;
+    disconnect(): Promise<void>;
+    testConnection(): Promise<boolean>;
+
+    // VM Management
+    listVMs(): Promise<VMStatus[]>;
+    getVM(vmId: string): Promise<VMStatus | null>;
+    executeAction(action: VMAction): Promise<VMActionResult>;
+
+    // System Info
+    getSystemInfo(): Promise<any>;
+    getVMSpecs(vmId: string): Promise<VMSpecs | null>;
+    updateVMSpecs(vmId: string, specs: Partial<VMSpecs>): Promise<VMActionResult>;
+
+    // Monitoring
+    getVMLogs(vmId: string, lines?: number): Promise<string[]>;
+    getVMConsoleUrl(vmId: string): Promise<string | null>;
+}
+```
+</Accordion>
+
+**BaseVirtualizationProvider** provides:
+- Automatic retry logic with exponential backoff
+- Rate limiting
+- Request/response caching
+- Common validation methods
+- Error handling
+
+### VirtualizationMonitor
+
+**Location**: `src/class/virtualization/VirtualizationMonitor.ts`
+
+Real-time monitoring system that updates Discord messages with VM status.
+
+<Accordion title="Monitor Architecture">
+```typescript
+class VirtualizationMonitor {
+    private monitors: Map<string, MonitorEntry>;
+    private interval: Timer | null = null;
+    private readonly UPDATE_INTERVAL = 5000; // 5 seconds
+
+    async start() {
+        // Load persisted monitors from database
+        const savedMonitors = await this.client.prisma.vm_monitors.findMany();
+        // Start update loop
+        this.interval = setInterval(() => this.processUpdates(), this.UPDATE_INTERVAL);
+    }
+
+    private async processUpdates() {
+        for (const [messageId, entry] of this.monitors.entries()) {
+            const vmStatus = await this.manager.getVM(entry.panelId, entry.vmId);
+            const message = await channel.messages.fetch(messageId);
+            await message.edit({ embeds: [updatedEmbed], components: [buttons] });
+        }
+    }
+}
+```
+</Accordion>
+
+**Features**:
+- Persistent monitors (survives bot restarts)
+- Auto-cleanup of deleted messages
+- Batch updates to minimize API calls
+- Live status embeds with control buttons
+
+## Ticket System
+
+**Location**: `src/class/tickets/tickets.ts`
+
+Manages support ticket creation, user management, and transcripts.
+
+### Architecture
+
+<Accordion title="Tickets Class Structure">
+```typescript
+class Tickets {
+    readonly #client: ExtendedClient;
+    readonly #transcripter: Transcripter;
+
+    constructor(client: ExtendedClient) {
+        this.#client = client;
+        this.#transcripter = new Transcripter(client.prisma, client);
+        // Auto-setup existing ticket panels
+        this.setupExistingGuilds();
+    }
+}
+```
+</Accordion>
+
+### Key Methods
+
+<Card title="setup(guildId)" icon="wrench">
+  Creates or updates the ticket creation message in the configured channel
+</Card>
+
+<Card title="newTicket(interaction, categ, ticketInfo)" icon="ticket">
+  Creates a new ticket channel with proper permissions and sends initial message
+</Card>
+
+<Card title="close(interaction, client, Opinion)" icon="xmark">
+  Closes ticket, generates transcript, sends to user and transcript channel
+</Card>
+
+<Card title="addUser(interaction, member)" icon="user-plus">
+  Adds a user to a ticket channel (requires ticket:adduser permission)
+</Card>
+
+<Card title="removeUser(interaction, member)" icon="user-minus">
+  Removes a user from a ticket channel (requires ticket:remuser permission)
+</Card>
+
+### Ticket Workflow
+
+1. **Creation**: User clicks button → Modal for details → Channel created with permissions
+2. **Management**: Staff can add/remove users with proper permissions
+3. **Closure**: 
+   - Owner closing: Prompted for feedback via modal
+   - Staff closing: Direct closure
+   - Transcript generated and sent to user + transcript channel
+   - Channel deleted
+
+### Transcripter
+
+**Location**: `src/class/tickets/transcripter.ts`
+
+Generates HTML transcripts of ticket conversations.
+
+## Error Handling
+
+Custom error classes for virtualization operations:
+
+**Location**: `src/class/virtualization/errors.ts`
+
+<Accordion title="Error Hierarchy">
+```typescript
+enum VirtualizationErrorCode {
+    UNKNOWN_ERROR = 'UNKNOWN_ERROR',
+    CONNECTION_FAILED = 'CONNECTION_FAILED',
+    AUTHENTICATION_FAILED = 'AUTHENTICATION_FAILED',
+    VALIDATION_FAILED = 'VALIDATION_FAILED',
+    RESOURCE_NOT_FOUND = 'RESOURCE_NOT_FOUND',
+    ACTION_FAILED = 'ACTION_FAILED',
+    PERMISSION_DENIED = 'PERMISSION_DENIED'
+}
+
+class VirtualizationError extends Error {
+    constructor(
+        message: string,
+        public code: VirtualizationErrorCode,
+        public originalError?: any,
+        public metadata?: Record<string, any>
+    )
+}
+```
+</Accordion>
+
+## Graceful Shutdown
+
+**Location**: `src/class/gracefulShutdown.ts`
+
+Handles SIGTERM and SIGINT signals:
+
+```typescript
+GracefulShutdown.setup(client);
+
+// On signal:
+// 1. Stop virtualization monitor
+// 2. Disconnect all panels
+// 3. Disconnect Prisma
+// 4. Destroy Discord client
+// 5. Exit process
+```
+
+See `src/class/extendClient.ts:74-101` for implementation.
+
+## Entry Point
+
+**Location**: `src/index.ts`
+
+```typescript
+import { ExtendedClient } from "@class/extendClient";
+import { GracefulShutdown } from "./class/gracefulShutdown";
+
+export const start = Date.now();
+export const client = new ExtendedClient();
+
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
+await client.start();
+
+client.logger.info("bot started in " + (Date.now() - start) + "ms");
+
+GracefulShutdown.setup(client);
+
+export default client;
+```
+
+## Design Patterns
+
+<Card title="Singleton" icon="circle-1">
+  All loaders use singleton pattern via `getInstance()` static method
+</Card>
+
+<Card title="Provider Pattern" icon="plug">
+  Virtualization system uses provider plugins for different platforms
+</Card>
+
+<Card title="Repository Pattern" icon="database">
+  Prisma client abstracts database access
+</Card>
+
+<Card title="Observer Pattern" icon="eye">
+  Event system for Discord.js events and monitoring
+</Card>
+
+<Card title="Factory Pattern" icon="industry">
+  Provider creation in VirtualizationManager
+</Card>
+
+## Best Practices
+
+<Note>
+**Hot Reload**: All loaders support `reload()` for development without bot restart
+</Note>
+
+<Note>
+**Caching**: VirtualizationManager caches provider connections per panel ID to reduce connection overhead
+</Note>
+
+<Note>
+**Logging**: All modules use child loggers with module names for structured logging
+</Note>
+
+<Note>
+**Type Safety**: Extensive use of TypeScript interfaces and types throughout the codebase
+</Note>

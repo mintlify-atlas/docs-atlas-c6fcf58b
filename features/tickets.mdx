@@ -1,0 +1,449 @@
+---
+title: Ticket System
+description: Advanced support ticket system with categories, transcripts, and user management
+---
+
+BotTroner includes a comprehensive ticket system designed for customer support and user assistance. The system features automatic transcription, permission-based access, and feedback collection.
+
+## System Architecture
+
+The ticket system is composed of several interconnected components:
+
+<CardGroup cols={2}>
+  <Card title="Ticket Manager" icon="ticket">
+    Core system handling ticket creation, closing, and user management
+  </Card>
+  <Card title="Transcripter" icon="file-lines">
+    Generates HTML transcripts with embedded media and formatting
+  </Card>
+  <Card title="Categories" icon="folder-tree">
+    Organizes tickets into custom categories with dedicated channels
+  </Card>
+  <Card title="Opinion System" icon="star">
+    Collects user feedback when tickets are closed
+  </Card>
+</CardGroup>
+
+## How It Works
+
+### Initial Setup
+
+1. **Ticket Channel**: Designated channel where users can create tickets
+2. **Create Button**: Persistent message with "Crear ticket" button
+3. **Categories**: Pre-configured ticket categories (e.g., Support, Billing, Technical)
+4. **Transcript Channel**: Optional channel for storing ticket transcripts
+
+<Note>
+The ticket system automatically loads on bot startup for all guilds with a configured ticket channel.
+</Note>
+
+### Ticket Creation Flow
+
+<Accordion title="Step-by-Step Ticket Creation">
+  **1. User Clicks Button**
+  - User clicks the "Crear ticket" button in the ticket channel
+
+  **2. Modal Input**
+  - System shows modal requesting:
+    - Language/Type of issue
+    - Detailed description
+
+  **3. Validation**
+  - Checks if user already has an open ticket in the selected category
+  - Prevents duplicate tickets (max 1 per category per user)
+
+  **4. Channel Creation**
+  - Creates private text channel: `username-categoryname`
+  - Sets up permissions:
+    - User can view and send messages
+    - Everyone else denied access
+    - Staff roles with `ticket:view` permission auto-added
+
+  **5. Initial Message**
+  - Posts embed with ticket details
+  - Includes close button for staff
+  - Sets channel topic with ticket ID
+
+  **6. Database Record**
+  - Creates entry in `tickets` table
+  - Links to user, guild, category, and channel
+</Accordion>
+
+## Ticket Categories
+
+### Creating Categories
+
+```typescript
+await ticketSystem.newTicketCateg(
+  guildId,
+  "Technical Support",
+  "Issues with VM access, configuration, or errors",
+  "category-channel-id" // Discord category for organization
+);
+```
+
+### Category Structure
+
+Each category in `tickets_categories` contains:
+- **name**: Display name (e.g., "Technical Support")
+- **description**: What the category is for
+- **CategId**: Discord category ID where tickets are created
+- **guildId**: Associated guild
+
+### Updating Categories
+
+```typescript
+await ticketSystem.updateTicketCateg(
+  categoryId,
+  "New Name",        // optional
+  "New Description", // optional
+  "newCategId"      // optional
+);
+```
+
+## Permission System
+
+Ticket access is controlled through the bot's permission system:
+
+### Key Permissions
+
+- **ticket:view**: Can view and respond to tickets
+- **ticket:adduser**: Can add users to existing tickets
+- **ticket:remuser**: Can remove users from tickets
+
+### Permission Assignment
+
+<Accordion title="How Permissions Work">
+  Permissions are assigned to roles through profiles (perfils):
+
+  1. Create a profile linked to a Discord role
+  2. Assign permissions to the profile
+  3. Users with that role automatically inherit permissions
+
+  **Database Flow:**
+  ```
+  perfils → perfil_permisos → permisos
+     ↓
+  roleId (Discord role)
+  ```
+
+  When a ticket is created:
+  - Query `perfil_permisos` for `ticket:view` permission
+  - Find all roles with this permission
+  - Add channel view permissions for those roles
+</Accordion>
+
+## Channel Permissions
+
+When a ticket channel is created, permissions are set as follows:
+
+```typescript
+const perms: OverwriteResolvable[] = [
+  {
+    id: guild.roles.everyone,
+    deny: [ViewChannel, SendMessages, ReadMessageHistory, AddReactions, AttachFiles]
+  },
+  {
+    id: ticketCreator.id,
+    allow: [ViewChannel, SendMessages, ReadMessageHistory, AddReactions, AttachFiles]
+  },
+  // + all roles with ticket:view permission
+];
+```
+
+## User Management
+
+### Adding Users
+
+Staff can add additional users to a ticket:
+
+```typescript
+await ticketSystem.addUser(interaction, client, memberToAdd);
+```
+
+**Requirements:**
+- Must be executed in a ticket channel
+- User needs `ticket:adduser` permission
+- Grants target member full channel access
+
+### Removing Users
+
+```typescript
+await ticketSystem.removeUser(interaction, client, memberToRemove);
+```
+
+**Requirements:**
+- Must be executed in a ticket channel
+- User needs `ticket:remuser` permission
+- Removes target member's channel permissions
+
+## Closing Tickets
+
+The ticket closing process includes transcript generation and feedback collection.
+
+### Close Flow
+
+**1. Initiate Close**
+- Staff or ticket owner clicks "Close" button
+- System checks who initiated the close
+
+**2. Opinion Modal (for ticket owners)**
+- If ticket owner closes, shows feedback modal
+- Requests opinion about support experience
+- Optional but encouraged
+
+**3. Transcript Generation**
+- Fetches all messages from channel
+- Downloads and embeds attachments (images, PDFs)
+- Processes embeds, buttons, and message references
+- Generates self-contained HTML file
+- Minifies HTML for storage
+
+**4. Database Update**
+- Marks ticket as `closed: true`
+- Stores transcript UUID (generated by worker)
+
+**5. Distribution**
+- Sends transcript to ticket creator via DM
+- Posts to guild's transcript channel if configured
+- Shows opinion button if not already given
+
+**6. Channel Deletion**
+- Deletes the ticket channel
+- Cleanup is complete
+
+<Info>
+Transcript generation happens asynchronously using a worker thread to avoid blocking the main process.
+</Info>
+
+## Transcript System
+
+The `Transcripter` class generates comprehensive HTML transcripts:
+
+### Features
+
+<CardGroup cols={2}>
+  <Card title="Message History" icon="comments">
+    Complete message history with timestamps and authors
+  </Card>
+  <Card title="Embedded Media" icon="image">
+    Images and attachments embedded as base64 data URIs
+  </Card>
+  <Card title="Discord Embeds" icon="window-restore">
+    Full embed rendering with fields, images, and colors
+  </Card>
+  <Card title="Components" icon="list-check">
+    Buttons and select menus preserved in read-only state
+  </Card>
+  <Card title="Message References" icon="reply">
+    Reply chains with clickable navigation
+  </Card>
+  <Card title="Discord Theme" icon="palette">
+    Styled to match Discord's dark theme
+  </Card>
+</CardGroup>
+
+### Transcript Generation Process
+
+```typescript
+const transcript = await transcripter.generateTranscript(channel);
+// Returns minified HTML string
+```
+
+**Processing Steps:**
+
+1. **Fetch Messages**: Retrieves all messages from channel
+2. **Process Attachments**: Downloads and converts to base64
+   - Images: Embedded inline
+   - PDFs: Embedded as objects
+   - Other files: Download links
+3. **Process Embeds**: Converts Discord embeds to HTML
+4. **Process Components**: Renders buttons and selects (disabled)
+5. **Process References**: Links reply chains
+6. **Generate HTML**: Creates styled HTML document
+7. **Minify**: Compresses HTML, CSS, and JavaScript
+8. **Worker Storage**: Sends to worker thread for file storage
+
+### Transcript Structure
+
+```html
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Transcript username-category</title>
+    <style>/* Discord-themed CSS */</style>
+  </head>
+  <body>
+    <h1>Transcript del canal #username-category</h1>
+    <div class="messages">
+      <!-- Message blocks with avatars, timestamps, content -->
+      <!-- Embedded media and attachments -->
+      <!-- Interactive reply navigation -->
+    </div>
+    <script>/* Reply click handling */</script>
+  </body>
+</html>
+```
+
+### Interactive Features
+
+- **Reply Navigation**: Click on reply blocks to scroll to referenced message
+- **Highlight Animation**: Referenced messages briefly highlight
+- **Smooth Scrolling**: Animated scroll to referenced content
+- **Embedded Media**: All images and PDFs viewable inline
+
+## Opinion System
+
+Collects user feedback after ticket resolution:
+
+### Flow
+
+1. **Ticket Closed by Staff**: User receives transcript with "Opinar" button
+2. **User Clicks Button**: Shows opinion modal
+3. **User Submits Opinion**: Feedback stored for guild review
+4. **Guild Reception**: Opinion posted to configured channel
+
+<Note>
+If the ticket owner closes their own ticket, they're prompted for feedback immediately via modal.
+</Note>
+
+## Database Schema
+
+### tickets
+
+Stores active and closed tickets:
+
+```prisma
+model tickets {
+  id         Int      @id @default(autoincrement())
+  guildId    String   @db.VarChar(25)
+  channelId  String   @db.VarChar(25)
+  usrId      String   @db.VarChar(25)  // Ticket creator
+  category   Int                        // FK to tickets_categories
+  transcript String?  @db.Text         // UUID for stored transcript
+  closed     Boolean  @default(false)
+  CreatedAt  DateTime @default(now())
+}
+```
+
+### tickets_categories
+
+Defines ticket categories:
+
+```prisma
+model tickets_categories {
+  id          Int     @id @default(autoincrement())
+  guildId     String  @db.VarChar(25)
+  name        String  @db.VarChar(30)
+  description String  @db.VarChar(100)
+  CategId     String? @db.VarChar(25)  // Discord category ID
+}
+```
+
+## Configuration
+
+### Guild Settings
+
+Stored in `guilds` table:
+
+- **TicketChannel**: Channel ID where ticket creation message lives
+- **TicketMsg**: Message ID of the persistent ticket button
+- **TicketTranscripts**: Channel ID for transcript posting
+- **TicketOpinions**: Channel ID for opinion posting
+
+### Automatic Setup
+
+On bot startup:
+
+```typescript
+// Loads all guilds with ticket systems
+const guilds = await prisma.guilds.findMany({
+  where: { TicketChannel: { not: null } }
+});
+
+// Re-posts or updates ticket creation message
+for (const guild of guilds) {
+  await ticketSystem.setup(guild.id);
+}
+```
+
+## Error Handling
+
+Custom error class for ticket-specific errors:
+
+```typescript
+class TicketsErrors extends Error {
+  msg: TranslationKey;
+  // Pre-defined error messages:
+  // - ticketArleadyOpen: User has open ticket in category
+  // - ticketCategoryError: Category not found
+  // - ticketChannelError: Failed to create channel
+  // - TicketNotChannel: Command not in ticket channel
+  // - ticketSaveError: Database save failed
+}
+```
+
+## Multilingual Support
+
+All user-facing messages use the translation system:
+
+```typescript
+const guildLang = await getGuildLang(guildId, client);
+const message = await _U(guildLang, "ticketNewMsg", {
+  user: username,
+  category: categoryName
+});
+```
+
+**Supported Translation Keys:**
+- `ticketNew`, `ticketNewMsg`, `ticketNewSuccess`
+- `ticketCloseMsg`, `ticketCloseBtn`
+- `ticketModalTitle`, `ticketModalInput`
+- `ticketAddUserS/E`, `ticketRemoveUserS/E`
+- And more...
+
+## Performance Considerations
+
+### Transcript Generation
+
+- **Async Workers**: Heavy processing in worker threads
+- **Batch Processing**: Messages processed in parallel
+- **Compression**: HTML minification reduces size by 30-50%
+- **Base64 Encoding**: Media embedded for portability
+
+<Info>
+Transcript generation typically takes 2-5 seconds for average tickets with 50-100 messages.
+</Info>
+
+### Resource Management
+
+- **Message Fetching**: Limited to channel history (no pagination needed for tickets)
+- **Attachment Download**: Concurrent downloads with error handling
+- **Database Queries**: Indexed by guildId, usrId, channelId
+
+## User Workflows
+
+### End User Workflow
+
+1. Click "Crear ticket" button
+2. Fill modal with issue details
+3. Wait for private channel creation
+4. Discuss issue with support staff
+5. Receive notification when closed
+6. Download transcript and provide feedback
+
+### Staff Workflow
+
+1. Receive notification of new ticket
+2. Access ticket channel (auto-added if have permission)
+3. Assist user with issue
+4. Add additional staff if needed
+5. Close ticket when resolved
+6. Review opinions in opinion channel
+
+## Source Code Reference
+
+- Tickets Class: `src/class/tickets/tickets.ts:12`
+- Transcripter: `src/class/tickets/transcripter.ts:10`
+- Database Schema: `prisma/schema.prisma:128-154`
+- Permission Checks: `src/utils/perms.ts:5`

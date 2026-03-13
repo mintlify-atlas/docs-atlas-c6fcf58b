@@ -1,0 +1,400 @@
+---
+title: Discord Configuration
+description: Set up your Discord bot application and configure required permissions and intents for BotTroner
+---
+
+## Overview
+
+BotTroner requires specific Discord permissions and gateway intents to function properly. This guide walks you through creating a Discord application, configuring the bot, and inviting it to your server.
+
+## Prerequisites
+
+- A Discord account
+- Administrator permissions on the Discord server where you want to add the bot
+- [Discord Developer Portal](https://discord.com/developers/applications) access
+
+## Creating a Discord Application
+
+<Steps>
+  <Step title="Create Application">
+    1. Go to the [Discord Developer Portal](https://discord.com/developers/applications)
+    2. Click **New Application**
+    3. Enter a name for your application (e.g., "BotTroner")
+    4. Accept the Terms of Service and click **Create**
+  </Step>
+  
+  <Step title="Configure Bot">
+    1. In the left sidebar, click **Bot**
+    2. Click **Add Bot** and confirm
+    3. Under the bot username, click **Reset Token** to generate a new token
+    4. Copy the token and save it securely - you'll need this for your `.env` file
+    
+    <Warning>
+      Never share your bot token publicly! Anyone with your token can control your bot.
+    </Warning>
+  </Step>
+  
+  <Step title="Enable Privileged Intents">
+    BotTroner requires the following privileged gateway intents:
+    
+    - **Presence Intent** - Track member presence status
+    - **Server Members Intent** - Access guild member information
+    - **Message Content Intent** - Read message content
+    
+    Toggle these ON in the **Privileged Gateway Intents** section.
+  </Step>
+  
+  <Step title="Configure Environment">
+    Add your bot token to the `.env` file:
+    
+    ```bash
+    DISCORD_TOKEN=your_discord_bot_token_here
+    ```
+  </Step>
+</Steps>
+
+## Required Gateway Intents
+
+BotTroner uses the following Discord gateway intents (configured in `/workspace/source/src/class/extendClient.ts:26`):
+
+```typescript
+const client = new Client({
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildVoiceStates,
+        GatewayIntentBits.GuildPresences,
+        GatewayIntentBits.GuildInvites,
+        GatewayIntentBits.GuildIntegrations,
+        GatewayIntentBits.GuildModeration,
+        GatewayIntentBits.DirectMessages,
+    ]
+});
+```
+
+### Intent Descriptions
+
+<ParamField path="Guilds" type="intent" required>
+  Access to guild information and events (server join/leave, channel create/delete, etc.)
+</ParamField>
+
+<ParamField path="GuildMessages" type="intent" required>
+  Receive message events in guild channels
+</ParamField>
+
+<ParamField path="MessageContent" type="intent" required>
+  Read the actual content of messages (privileged intent)
+</ParamField>
+
+<ParamField path="GuildMembers" type="intent" required>
+  Access to guild member information and events (privileged intent)
+</ParamField>
+
+<ParamField path="GuildVoiceStates" type="intent">
+  Track voice channel state changes
+</ParamField>
+
+<ParamField path="GuildPresences" type="intent">
+  Access member presence information (online/offline status, activities) - privileged intent
+</ParamField>
+
+<ParamField path="GuildInvites" type="intent">
+  Track invite creation and usage
+</ParamField>
+
+<ParamField path="GuildIntegrations" type="intent">
+  Receive integration update events
+</ParamField>
+
+<ParamField path="GuildModeration" type="intent">
+  Access moderation events (bans, kicks, etc.)
+</ParamField>
+
+<ParamField path="DirectMessages" type="intent">
+  Receive and send direct messages
+</ParamField>
+
+<Note>
+  **Privileged intents** (Message Content, Server Members, Presence) must be explicitly enabled in the Discord Developer Portal.
+</Note>
+
+## Required Bot Permissions
+
+When inviting BotTroner to your server, grant the following permissions:
+
+### Essential Permissions
+
+<CodeGroup>
+```plaintext Basic Permissions
+View Channels
+Send Messages
+Embed Links
+Attach Files
+Read Message History
+Add Reactions
+Use External Emojis
+```
+
+```plaintext Management Permissions
+Manage Channels (for ticket system)
+Manage Messages (for ticket transcripts)
+Manage Roles (for permission profiles)
+Manage Threads
+```
+
+```plaintext Administrative
+Administrator (recommended for full functionality)
+```
+</CodeGroup>
+
+### Permission Integer
+
+For the OAuth2 URL generator, use the following permission integer for administrator access:
+
+```
+8
+```
+
+Or for specific permissions without administrator:
+
+```
+397552320576
+```
+
+## Inviting the Bot
+
+<Steps>
+  <Step title="Generate OAuth2 URL">
+    1. In the Discord Developer Portal, go to **OAuth2** → **URL Generator**
+    2. Select the following scopes:
+       - `bot`
+       - `applications.commands`
+    3. Select permissions (see above)
+    4. Copy the generated URL
+  </Step>
+  
+  <Step title="Invite to Server">
+    1. Paste the OAuth2 URL in your browser
+    2. Select the server where you want to add the bot
+    3. Click **Authorize**
+    4. Complete the CAPTCHA verification
+  </Step>
+  
+  <Step title="Verify Connection">
+    Start BotTroner and verify it connects successfully:
+    
+    ```bash
+    bun run start
+    ```
+    
+    You should see a log message indicating successful login:
+    ```
+    [INFO] bot started in XXXms
+    ```
+  </Step>
+</Steps>
+
+## Command Registration
+
+BotTroner automatically registers slash commands when the bot starts:
+
+```typescript
+// src/class/extendClient.ts:106
+await Promise.all(
+    this.guilds.cache.map(guild => {
+        return this.commandsLoader.RegisterCommands(guild.id);
+    })
+);
+```
+
+### Manual Command Registration
+
+If commands don't appear, you can force re-registration:
+
+1. Remove the bot from your server
+2. Re-invite using the OAuth2 URL
+3. Restart BotTroner
+
+<Note>
+  Slash commands can take up to 1 hour to propagate globally. Guild-specific commands appear immediately.
+</Note>
+
+## Bot Configuration
+
+### Command Loader
+
+BotTroner uses a modular command loading system:
+
+- **Commands** - Located in `src/commands/`
+- **Events** - Located in `src/events/`
+- **Components** - Buttons, modals, select menus in `src/components/`
+
+### Client Extensions
+
+The extended Discord.js client provides additional functionality:
+
+```typescript
+client.prisma        // Database access
+client.ticket        // Ticket system
+client.virtualization // VM management
+client.commands      // Command information
+client.components    // Component handlers
+```
+
+## Multi-Language Support
+
+BotTroner supports multiple languages through the `traducciones` database table:
+
+```typescript
+// src/utils/translate.ts
+await loadTranslations();
+```
+
+### Setting Guild Language
+
+Each guild can have its own language setting:
+
+```sql
+UPDATE guilds SET lang = 'en-us' WHERE id = 'YOUR_GUILD_ID';
+```
+
+**Supported Languages:**
+- `es-es` - Spanish (default)
+- `en-us` - English
+- Custom languages can be added to the `traducciones` table
+
+## Troubleshooting
+
+### Bot Doesn't Come Online
+
+<Steps>
+  <Step title="Verify Token">
+    Ensure your `DISCORD_TOKEN` in `.env` is correct and hasn't been regenerated.
+  </Step>
+  
+  <Step title="Check Intents">
+    Verify all required privileged intents are enabled in the Developer Portal.
+  </Step>
+  
+  <Step title="Review Logs">
+    Check application logs for connection errors:
+    ```bash
+    LOG_LEVEL=debug bun run start
+    ```
+  </Step>
+</Steps>
+
+### Commands Not Appearing
+
+1. Wait up to 1 hour for global command propagation
+2. Check bot has `applications.commands` scope
+3. Verify the bot has permission to create commands in your server
+4. Try removing and re-inviting the bot
+
+### Permission Errors
+
+<Warning>
+  If the bot reports permission errors:
+  
+  1. Ensure the bot's role is positioned above roles it needs to manage
+  2. Verify required permissions are granted
+  3. Check channel-specific permission overrides
+  4. Consider granting Administrator permission for full functionality
+</Warning>
+
+### Rate Limiting
+
+<Note>
+  Discord enforces rate limits on API requests:
+  
+  - 50 requests per second per endpoint
+  - 10,000 slash command invocations per day
+  
+  BotTroner handles rate limiting automatically, but excessive requests may be delayed or rejected.
+</Note>
+
+## Security Best Practices
+
+### Token Security
+
+<Warning>
+  **Protect your bot token:**
+  
+  - Never commit `.env` to version control
+  - Regenerate token if exposed
+  - Use environment variables in production
+  - Restrict file permissions: `chmod 600 .env`
+</Warning>
+
+### Permission Scope
+
+<Note>
+  Follow the principle of least privilege:
+  
+  - Only enable required intents
+  - Grant minimum necessary permissions
+  - Use role-based permissions for guild members
+  - Regularly audit bot permissions
+</Note>
+
+### SSL/TLS Configuration
+
+BotTroner disables TLS certificate verification for development:
+
+```typescript
+// src/index.ts:8
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+```
+
+<Warning>
+  Remove or comment out this line in production environments for proper SSL/TLS validation.
+</Warning>
+
+## Advanced Configuration
+
+### Custom Presence
+
+Set a custom bot status by modifying the ready event handler:
+
+```typescript
+client.once('ready', () => {
+    client.user?.setPresence({
+        activities: [{ name: 'Managing VMs', type: ActivityType.Watching }],
+        status: 'online'
+    });
+});
+```
+
+### Graceful Shutdown
+
+BotTroner implements graceful shutdown handling:
+
+```typescript
+// src/class/gracefulShutdown.ts
+GracefulShutdown.setup(client);
+```
+
+This ensures:
+- Virtualization panels disconnect properly
+- Database connections close cleanly
+- Discord client destroys gracefully
+- Pending operations complete before exit
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="gear" href="/configuration/environment">
+    Configure all required environment variables
+  </Card>
+  <Card title="Database Setup" icon="database" href="/configuration/database">
+    Set up and configure your database
+  </Card>
+  <Card title="VM Management" icon="server" href="/guides/vm-management">
+    Configure virtualization panels
+  </Card>
+  <Card title="Ticket System" icon="ticket" href="/features/tickets">
+    Set up the support ticket system
+  </Card>
+</CardGroup>

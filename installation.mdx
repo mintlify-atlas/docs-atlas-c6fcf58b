@@ -1,0 +1,664 @@
+---
+title: Installation
+description: Complete installation guide for BotTroner with detailed setup instructions
+---
+
+## Overview
+
+This guide walks you through the complete installation process for BotTroner, from setting up your development environment to configuring your Discord bot and database.
+
+## System Requirements
+
+<CardGroup cols={2}>
+  <Card title="Operating System" icon="desktop">
+    - Linux (recommended)
+    - macOS
+    - Windows (WSL2 recommended)
+  </Card>
+  <Card title="Software" icon="code">
+    - Bun 1.1+
+    - Node.js 18+ (for compatibility)
+    - Git
+    - MariaDB 10.5+ or MySQL 8.0+
+  </Card>
+</CardGroup>
+
+## Step 1: Install Bun
+
+Bun is an ultra-fast JavaScript runtime that BotTroner uses for optimal performance.
+
+<Tabs>
+  <Tab title="Linux / macOS">
+    Install Bun with a single command:
+    
+    ```bash
+    curl -fsSL https://bun.sh/install | bash
+    ```
+    
+    Verify the installation:
+    
+    ```bash
+    bun --version
+    ```
+  </Tab>
+  
+  <Tab title="Windows">
+    For Windows, use PowerShell:
+    
+    ```powershell
+    powershell -c "irm bun.sh/install.ps1 | iex"
+    ```
+    
+    Or use WSL2 (recommended) and follow the Linux instructions.
+  </Tab>
+</Tabs>
+
+<Note>
+  BotTroner requires Bun 1.1 or higher. Check your version with `bun --version`.
+</Note>
+
+## Step 2: Set Up Database
+
+BotTroner uses MariaDB or MySQL for data storage.
+
+<Tabs>
+  <Tab title="Docker (Recommended)">
+    The easiest way to set up a database is with Docker:
+    
+    ```bash
+    docker run -d \
+      --name bottroner-db \
+      -e MYSQL_ROOT_PASSWORD=your_root_password \
+      -e MYSQL_DATABASE=bottroner \
+      -e MYSQL_USER=bottroner \
+      -e MYSQL_PASSWORD=your_password \
+      -p 3306:3306 \
+      mariadb:10.11
+    ```
+    
+    Your database URL will be:
+    ```
+    mysql://bottroner:your_password@localhost:3306/bottroner
+    ```
+  </Tab>
+  
+  <Tab title="Ubuntu / Debian">
+    Install MariaDB:
+    
+    ```bash
+    sudo apt update
+    sudo apt install mariadb-server
+    sudo systemctl start mariadb
+    sudo systemctl enable mariadb
+    ```
+    
+    Secure your installation:
+    
+    ```bash
+    sudo mysql_secure_installation
+    ```
+    
+    Create the database and user:
+    
+    ```sql
+    CREATE DATABASE bottroner;
+    CREATE USER 'bottroner'@'localhost' IDENTIFIED BY 'your_password';
+    GRANT ALL PRIVILEGES ON bottroner.* TO 'bottroner'@'localhost';
+    FLUSH PRIVILEGES;
+    ```
+  </Tab>
+  
+  <Tab title="macOS">
+    Install MariaDB with Homebrew:
+    
+    ```bash
+    brew install mariadb
+    brew services start mariadb
+    ```
+    
+    Create the database:
+    
+    ```sql
+    mysql -u root
+    CREATE DATABASE bottroner;
+    CREATE USER 'bottroner'@'localhost' IDENTIFIED BY 'your_password';
+    GRANT ALL PRIVILEGES ON bottroner.* TO 'bottroner'@'localhost';
+    FLUSH PRIVILEGES;
+    ```
+  </Tab>
+</Tabs>
+
+## Step 3: Create Discord Bot
+
+Create a Discord bot application and get your bot token.
+
+<Steps>
+  <Step title="Create Application">
+    1. Go to the [Discord Developer Portal](https://discord.com/developers/applications)
+    2. Click "New Application"
+    3. Enter a name (e.g., "BotTroner")
+    4. Click "Create"
+  </Step>
+
+  <Step title="Create Bot User">
+    1. Navigate to the "Bot" section in the left sidebar
+    2. Click "Add Bot"
+    3. Confirm by clicking "Yes, do it!"
+    4. Under "Token", click "Reset Token" and copy it
+    
+    <Warning>
+      Save your bot token securely. You'll need it for the `.env` file. Never share it publicly!
+    </Warning>
+  </Step>
+
+  <Step title="Configure Bot Permissions">
+    Enable these Privileged Gateway Intents:
+    
+    - ✅ Presence Intent
+    - ✅ Server Members Intent
+    - ✅ Message Content Intent
+    
+    These are required for BotTroner's ticket system and monitoring features.
+  </Step>
+
+  <Step title="Generate Invite Link">
+    1. Go to "OAuth2" → "URL Generator"
+    2. Select these scopes:
+       - `bot`
+       - `applications.commands`
+    3. Select these bot permissions:
+       - Manage Channels
+       - Manage Roles
+       - Send Messages
+       - Manage Messages
+       - Embed Links
+       - Attach Files
+       - Read Message History
+       - Add Reactions
+       - Use Slash Commands
+    4. Copy the generated URL and use it to invite the bot to your server
+  </Step>
+</Steps>
+
+## Step 4: Clone and Install
+
+Clone the BotTroner repository and install dependencies.
+
+<Steps>
+  <Step title="Clone Repository">
+    ```bash
+    git clone https://github.com/troner14/BotTroner.git
+    cd BotTroner
+    ```
+  </Step>
+
+  <Step title="Install Dependencies">
+    Install all required packages using Bun:
+    
+    ```bash
+    bun install
+    ```
+    
+    This installs:
+    
+    <CodeGroup>
+    ```json Production Dependencies
+    {
+      "@prisma/client": "^7.0.1",
+      "@prisma/adapter-mariadb": "^7.1.0",
+      "discord.js": "^14.23.2",
+      "dotenv": "^17.2.3",
+      "html-minifier-terser": "^7.2.0",
+      "pino": "^10.1.0",
+      "prisma": "^7.0.1"
+    }
+    ```
+    
+    ```json Dev Dependencies
+    {
+      "@types/bun": "latest",
+      "@types/html-minifier-terser": "^7.0.2",
+      "pino-pretty": "^13.1.2",
+      "typescript": "^5.9.2"
+    }
+    ```
+    </CodeGroup>
+  </Step>
+</Steps>
+
+## Step 5: Configure Environment
+
+Set up your environment variables with all necessary credentials.
+
+<Steps>
+  <Step title="Copy Environment Template">
+    ```bash
+    cp .env.example .env
+    ```
+  </Step>
+
+  <Step title="Edit Configuration">
+    Open `.env` in your preferred editor and configure:
+    
+    ```bash .env
+    # Discord Bot Configuration
+    DISCORD_TOKEN=your_discord_bot_token_here
+    
+    # Database Configuration
+    # Format: mysql://USER:PASSWORD@HOST:PORT/DATABASE
+    DATABASE_URL="mysql://bottroner:your_password@localhost:3306/bottroner"
+    
+    # Environment
+    NODE_ENV=development
+    
+    # Logging
+    # Options: trace, debug, info, warn, error, fatal
+    LOG_LEVEL=info
+    ```
+    
+    ### Configuration Options
+    
+    <ParamField path="DISCORD_TOKEN" type="string" required>
+      Your Discord bot token from the Developer Portal.
+    </ParamField>
+    
+    <ParamField path="DATABASE_URL" type="string" required>
+      MySQL/MariaDB connection string. Format:
+      ```
+      mysql://username:password@host:port/database
+      ```
+    </ParamField>
+    
+    <ParamField path="NODE_ENV" type="string" default="development">
+      Environment mode. Options: `development`, `production`
+    </ParamField>
+    
+    <ParamField path="LOG_LEVEL" type="string" default="info">
+      Logging level. Options: `trace`, `debug`, `info`, `warn`, `error`, `fatal`
+    </ParamField>
+  </Step>
+</Steps>
+
+<Warning>
+  Never commit `.env` to version control. It's already in `.gitignore` by default.
+</Warning>
+
+## Step 6: Initialize Database
+
+Generate Prisma client and create database tables.
+
+<Steps>
+  <Step title="Generate Prisma Client">
+    Generate the type-safe Prisma client:
+    
+    ```bash
+    bunx prisma generate
+    ```
+    
+    This creates TypeScript types based on your schema in `generated/prisma/`.
+  </Step>
+
+  <Step title="Push Database Schema">
+    Create all tables in your database:
+    
+    ```bash
+    bunx prisma db push
+    ```
+    
+    This creates the following tables:
+    
+    <AccordionGroup>
+      <Accordion title="Guild Configuration Tables">
+        - `guilds` - Server settings and configuration
+        - `guilds_commandos` - Per-guild command toggles
+        - `mail` - Email configuration for notifications
+        - `perfils` - Permission profiles
+        - `perfil_permisos` - Profile-permission mapping
+        - `permisos` - Available permissions
+      </Accordion>
+      
+      <Accordion title="Virtualization Tables">
+        - `virtualization_panels` - VM panel connections (Proxmox, VMware, etc.)
+        - `vm_monitors` - Active VM monitoring sessions
+        - `vm_action_logs` - VM action history and audit trail
+        - `vm_permissions` - User/role VM access control
+      </Accordion>
+      
+      <Accordion title="Ticket System Tables">
+        - `tickets` - Support tickets
+        - `tickets_categories` - Ticket categories and departments
+      </Accordion>
+      
+      <Accordion title="Other Tables">
+        - `traducciones` - Multi-language translations
+      </Accordion>
+    </AccordionGroup>
+  </Step>
+
+  <Step title="Verify Database">
+    Optional: View your database schema:
+    
+    ```bash
+    bunx prisma studio
+    ```
+    
+    This opens a web interface at http://localhost:5555 to browse your database.
+  </Step>
+</Steps>
+
+## Step 7: Start the Bot
+
+Launch BotTroner and verify everything works.
+
+<CodeGroup>
+```bash Production
+bun start
+```
+
+```bash Development (with pretty logs)
+LOG_LEVEL=debug bun start | bunx pino-pretty
+```
+
+```bash Development (with auto-reload)
+bun --watch run src/index.ts
+```
+</CodeGroup>
+
+Successful startup looks like:
+
+```
+[INFO] ExtendedClient: Initializing bot...
+[INFO] CommandsLoader: Loading commands from src/commands/
+[INFO] EventsLoader: Loading events from src/events/
+[INFO] ComponentsLoader: Loading components from src/components/
+[INFO] ExtendedClient: bot started in 1234ms
+[INFO] VirtualizationMonitor: Monitor started, checking every 30s
+```
+
+## Post-Installation Setup
+
+### Register Slash Commands
+
+Register commands with Discord:
+
+```bash
+/sync
+```
+
+This registers all slash commands for your server. Run this command in your Discord server after the bot is online.
+
+### Configure Ticket System
+
+<Steps>
+  <Step title="Create Ticket Category">
+    ```bash
+    /tickets category new
+      name: "General Support"
+      description: "General questions and issues"
+    ```
+  </Step>
+
+  <Step title="Set Transcript Channel">
+    ```bash
+    /tickets config transcript
+      channel: #ticket-logs
+    ```
+  </Step>
+
+  <Step title="Set Opinions Channel">
+    ```bash
+    /tickets config opinions
+      channel: #ticket-feedback
+    ```
+  </Step>
+
+  <Step title="Create Ticket Panel">
+    ```bash
+    /tickets setup
+      channel: #support
+    ```
+    
+    This creates an interactive message with a button to open tickets.
+  </Step>
+</Steps>
+
+### Add Virtualization Panel
+
+Connect your VM management panel:
+
+<Tabs>
+  <Tab title="Proxmox">
+    ```bash
+    /vm panel new
+      name: "Proxmox Main"
+      url: "proxmox.example.com:8006"
+      api-key: "root@pam!token_id=token_secret"
+      provider: "proxmox"
+    ```
+    
+    <Note>
+      For Proxmox, create an API token at Datacenter → Permissions → API Tokens
+    </Note>
+  </Tab>
+  
+  <Tab title="VMware (Coming Soon)">
+    VMware vSphere support is planned for a future release.
+  </Tab>
+  
+  <Tab title="Hyper-V (Coming Soon)">
+    Hyper-V support is planned for a future release.
+  </Tab>
+</Tabs>
+
+## Production Deployment
+
+For production environments, use a process manager:
+
+<Tabs>
+  <Tab title="PM2">
+    Install PM2:
+    ```bash
+    bun add -g pm2
+    ```
+    
+    Create `ecosystem.config.js`:
+    ```javascript ecosystem.config.js
+    module.exports = {
+      apps: [{
+        name: 'bottroner',
+        script: 'bun',
+        args: 'run src/index.ts',
+        env: {
+          NODE_ENV: 'production'
+        }
+      }]
+    };
+    ```
+    
+    Start with PM2:
+    ```bash
+    pm2 start ecosystem.config.js
+    pm2 save
+    pm2 startup
+    ```
+  </Tab>
+  
+  <Tab title="Systemd">
+    Create `/etc/systemd/system/bottroner.service`:
+    
+    ```ini
+    [Unit]
+    Description=BotTroner Discord Bot
+    After=network.target mariadb.service
+    
+    [Service]
+    Type=simple
+    User=bottroner
+    WorkingDirectory=/opt/bottroner
+    ExecStart=/usr/local/bin/bun run src/index.ts
+    Restart=always
+    RestartSec=10
+    Environment="NODE_ENV=production"
+    
+    [Install]
+    WantedBy=multi-user.target
+    ```
+    
+    Enable and start:
+    ```bash
+    sudo systemctl daemon-reload
+    sudo systemctl enable bottroner
+    sudo systemctl start bottroner
+    ```
+  </Tab>
+  
+  <Tab title="Docker">
+    Create `Dockerfile`:
+    
+    ```dockerfile
+    FROM oven/bun:1.1
+    
+    WORKDIR /app
+    
+    COPY package.json bun.lockb ./
+    RUN bun install --frozen-lockfile
+    
+    COPY . .
+    RUN bunx prisma generate
+    
+    CMD ["bun", "start"]
+    ```
+    
+    Build and run:
+    ```bash
+    docker build -t bottroner .
+    docker run -d --name bottroner --env-file .env bottroner
+    ```
+  </Tab>
+</Tabs>
+
+## Updating BotTroner
+
+To update to the latest version:
+
+```bash
+git pull origin main
+bun install
+bunx prisma generate
+bunx prisma db push
+bun start
+```
+
+<Warning>
+  Always backup your database before updating!
+</Warning>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Prisma connection errors">
+    **Error:** `Can't reach database server`
+    
+    **Solutions:**
+    1. Verify database is running: `systemctl status mariadb`
+    2. Check DATABASE_URL format is correct
+    3. Test connection: `mysql -u bottroner -p -h localhost bottroner`
+    4. Ensure database user has proper permissions
+  </Accordion>
+
+  <Accordion title="Discord token invalid">
+    **Error:** `An invalid token was provided`
+    
+    **Solutions:**
+    1. Verify DISCORD_TOKEN in `.env` is correct
+    2. Regenerate token in Discord Developer Portal
+    3. Ensure no extra spaces or quotes in the token
+    4. Check the bot hasn't been deleted from the Developer Portal
+  </Accordion>
+
+  <Accordion title="Commands not appearing">
+    **Error:** Slash commands don't show up in Discord
+    
+    **Solutions:**
+    1. Run `/sync` command to register commands
+    2. Check bot has `applications.commands` scope
+    3. Verify bot has proper permissions in the server
+    4. Wait a few minutes for Discord to propagate commands
+    5. Try kicking and re-inviting the bot
+  </Accordion>
+
+  <Accordion title="VM panel connection fails">
+    **Error:** `Failed to connect to virtualization panel`
+    
+    **Solutions:**
+    1. Verify the panel URL is correct (without https://)
+    2. Check API token has correct permissions
+    3. Ensure panel is reachable from bot's network
+    4. Check firewall rules on the virtualization host
+    5. For Proxmox, ensure token has `PVEAuditor` role minimum
+  </Accordion>
+
+  <Accordion title="TypeScript errors">
+    **Error:** Type errors when running the bot
+    
+    **Solutions:**
+    1. Ensure TypeScript version is 5.9+: `bun pm ls typescript`
+    2. Regenerate Prisma types: `bunx prisma generate`
+    3. Clear Bun cache: `rm -rf node_modules/.cache`
+    4. Reinstall dependencies: `rm -rf node_modules && bun install`
+  </Accordion>
+</AccordionGroup>
+
+## Security Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Environment Variables" icon="key">
+    - Never commit `.env` files
+    - Use strong database passwords
+    - Rotate API tokens regularly
+    - Use different credentials per environment
+  </Card>
+  
+  <Card title="Database" icon="database">
+    - Use separate DB user for the bot
+    - Grant only necessary permissions
+    - Enable SSL for remote connections
+    - Regular backups
+  </Card>
+  
+  <Card title="Discord Bot" icon="discord">
+    - Regenerate token if compromised
+    - Use minimal required permissions
+    - Enable 2FA on developer account
+    - Monitor bot activity logs
+  </Card>
+  
+  <Card title="Production" icon="shield">
+    - Disable `NODE_TLS_REJECT_UNAUTHORIZED=0`
+    - Use proper SSL certificates
+    - Run as non-root user
+    - Keep dependencies updated
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Quick setup guide and basic usage
+  </Card>
+  <Card title="Configuration" icon="sliders">
+    Advanced configuration options (coming soon)
+  </Card>
+  <Card title="Commands" icon="terminal">
+    Complete command reference (coming soon)
+  </Card>
+</CardGroup>
+
+## Getting Help
+
+Need assistance?
+
+- **GitHub Issues**: [github.com/troner14/BotTroner/issues](https://github.com/troner14/BotTroner/issues)
+- **Email**: [bardeliger@gmail.com](mailto:bardeliger@gmail.com)
+- **LinkedIn**: [Gerard Bardeli Martinez](https://linkedin.com/in/gerard-bardeli-martinez-245010326)

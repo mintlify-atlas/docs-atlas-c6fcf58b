@@ -1,0 +1,218 @@
+---
+title: 'Virtualization Commands'
+description: 'Manage virtual machines, panels, and monitoring through Discord'
+---
+
+# VM Commands
+
+The `/vm` command provides comprehensive virtual machine management capabilities, allowing you to control VMs from multiple virtualization panels directly through Discord.
+
+## Subcommands
+
+### vm list
+
+List all available virtual machines from your configured panels.
+
+<ParamField path="panel" type="integer" optional>
+  ID of the virtualization panel to query. If not specified, lists VMs from all panels.
+</ParamField>
+
+**Example:**
+```
+/vm list
+/vm list panel:1
+```
+
+---
+
+### vm status
+
+View the detailed status of a specific virtual machine.
+
+<ParamField path="panel" type="integer" required>
+  ID of the virtualization panel
+</ParamField>
+
+<ParamField path="vm-id" type="string" required>
+  ID of the virtual machine to check
+</ParamField>
+
+**Example:**
+```
+/vm status panel:1 vm-id:100
+```
+
+---
+
+### vm action
+
+Execute control actions on a virtual machine.
+
+<ParamField path="panel" type="integer" required>
+  ID of the virtualization panel
+</ParamField>
+
+<ParamField path="vm-id" type="string" required>
+  ID of the virtual machine
+</ParamField>
+
+<ParamField path="action" type="string" required>
+  Action to perform on the VM. Available options:
+  - **start** - Start the VM
+  - **stop** - Stop the VM
+  - **restart** - Restart the VM
+  - **pause** - Pause the VM
+  - **resume** - Resume a paused VM
+  - **reset** - Reset the VM
+</ParamField>
+
+**Example:**
+```
+/vm action panel:1 vm-id:100 action:start
+/vm action panel:1 vm-id:100 action:restart
+```
+
+<Note>
+  VM actions are executed immediately. Ensure you have proper permissions before performing destructive operations like stop or reset.
+</Note>
+
+---
+
+## Monitor Subcommand Group
+
+Manage real-time VM monitoring for users.
+
+### vm monitor start
+
+Start monitoring a virtual machine for a specific user. The user will receive a monitoring panel with live updates.
+
+<ParamField path="panel" type="integer" required>
+  ID of the virtualization panel
+</ParamField>
+
+<ParamField path="vm-id" type="string" required>
+  ID of the virtual machine to monitor
+</ParamField>
+
+<ParamField path="user" type="user" required>
+  Discord user who will receive the monitoring panel
+</ParamField>
+
+**Example:**
+```
+/vm monitor start panel:1 vm-id:100 user:@User
+```
+
+---
+
+### vm monitor stop
+
+Stop monitoring a virtual machine.
+
+<ParamField path="panel" type="integer" required>
+  ID of the virtualization panel
+</ParamField>
+
+<ParamField path="vm-id" type="string" required>
+  ID of the virtual machine
+</ParamField>
+
+**Example:**
+```
+/vm monitor stop panel:1 vm-id:100
+```
+
+---
+
+## Panel Subcommand Group
+
+Manage virtualization panels and their configurations.
+
+### vm panel list
+
+List all configured virtualization panels.
+
+**Example:**
+```
+/vm panel list
+```
+
+---
+
+### vm panel info
+
+View detailed information about a specific virtualization panel.
+
+<ParamField path="panel" type="integer" required>
+  ID of the panel to query
+</ParamField>
+
+**Example:**
+```
+/vm panel info panel:1
+```
+
+---
+
+### vm panel new
+
+Create a new virtualization panel connection.
+
+<ParamField path="name" type="string" required>
+  Name for the panel (for identification purposes)
+</ParamField>
+
+<ParamField path="url" type="string" required>
+  URL of the panel (without https:// prefix)
+</ParamField>
+
+<ParamField path="api-key" type="string" required>
+  API key for authentication with the panel
+</ParamField>
+
+<ParamField path="provider" type="string" required>
+  Virtualization provider type (autocomplete enabled)
+</ParamField>
+
+**Example:**
+```
+/vm panel new name:"Production Panel" url:panel.example.com api-key:xxx provider:proxmox
+```
+
+<Accordion title="Supported Providers">
+  The bot supports multiple virtualization providers. Use the autocomplete feature to see available options for your installation.
+</Accordion>
+
+---
+
+### vm panel delete
+
+Remove a virtualization panel from the configuration.
+
+<ParamField path="panel" type="integer" required>
+  ID of the panel to delete
+</ParamField>
+
+**Example:**
+```
+/vm panel delete panel:1
+```
+
+<Note>
+  Deleting a panel will remove all associated monitoring and configuration. This action cannot be undone.
+</Note>
+
+---
+
+## Autocomplete Support
+
+Most VM commands feature autocomplete for:
+- Panel IDs
+- VM IDs
+- Provider types
+
+Start typing to see available options based on your current configuration.
+
+## Permissions
+
+VM management commands typically require administrator permissions or specific roles configured in your server. Contact your server administrator for access.
